@@ -77,6 +77,36 @@ class BotEngine {
     '🦊', '🐼', '🔥', '🎯', '🍀', '🌟', '🎵', '💎',
   ];
 
+  static const List<String> emoteOptions = [
+    '😎',
+    '❤️',
+    '😂',
+    '🔥',
+    '😱',
+    '👏',
+    '🤩',
+    '😤',
+  ];
+
+  static const List<String> _botGreetingEmotes = [
+    '👋',
+    '😎',
+    '🔥',
+    '🤩',
+    '❤️',
+  ];
+
+  static const List<String> _botReactionEmotes = [
+    '🔥',
+    '😱',
+    '😂',
+    '👏',
+    '😤',
+    '🤩',
+    '😎',
+    '❤️',
+  ];
+
   static const List<String> quickChatOptions = [
     'سلام بچه‌ها 👋',
     'ای بابا! 😅',
@@ -151,4 +181,10 @@ class BotEngine {
 
   static String randomReaction() =>
       _botReactionPool[_rng.nextInt(_botReactionPool.length)];
+
+  static String randomGreetingEmote() =>
+      _botGreetingEmotes[_rng.nextInt(_botGreetingEmotes.length)];
+
+  static String randomReactionEmote() =>
+      _botReactionEmotes[_rng.nextInt(_botReactionEmotes.length)];
 }

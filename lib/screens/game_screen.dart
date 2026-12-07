@@ -30,17 +30,33 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
+class _EmotePopup {
+  final int id;
+  final String senderName;
+  final String emoji;
+  final bool isMe;
+
+  const _EmotePopup({
+    required this.id,
+    required this.senderName,
+    required this.emoji,
+    required this.isMe,
+  });
+}
+
 class _GameScreenState extends State<GameScreen> {
   final Random _rng = Random();
   late PlayerProfile _profile;
   late List<DabernaCard> _myCards;
   late List<int> _deck;
   final List<int> _calledNumbers = [];
-  final List<ChatMessage> _chatFeed = [];
+  final List<_EmotePopup> _activeEmotes = [];
 
   Timer? _callTimer;
   StreamSubscription<OnlineRoomEvent>? _onlineSub;
   int _drawIndex = 0;
+  int _selectedCardIndex = 0;
+  int _emoteCounter = 0;
   bool _lineClaimed = false;
   String? _lineWinnerName;
   bool _gameOver = false;
@@ -63,18 +79,17 @@ class _GameScreenState extends State<GameScreen> {
 
     _listenOnlineEvents();
 
-    // Initial bot greeting
+    // Initial bot greeting emote
     final simulatedBots = widget.bots.where((b) => !b.isRealPlayer).toList();
     if (simulatedBots.isNotEmpty) {
       Future.delayed(const Duration(milliseconds: 900), () {
         if (!mounted || _gameOver) return;
         final bot = simulatedBots[_rng.nextInt(simulatedBots.length)];
-        _pushChat(ChatMessage(
+        _pushEmote(
           senderName: bot.name,
-          senderAvatar: bot.avatar,
-          text: BotEngine.randomGreeting(),
+          emoji: BotEngine.randomGreetingEmote(),
           isMe: false,
-        ));
+        );
       });
     }
 
@@ -98,17 +113,15 @@ class _GameScreenState extends State<GameScreen> {
         case 'claim_line':
           if (!_lineClaimed) {
             final name = event.payload['name'] as String? ?? 'بازیکن';
-            final avatar = event.payload['avatar'] as String? ?? '😎';
             setState(() {
               _lineClaimed = true;
               _lineWinnerName = name;
             });
-            _pushChat(ChatMessage(
+            _pushEmote(
               senderName: name,
-              senderAvatar: avatar,
-              text: 'یک خط پر کردم! 🔥',
+              emoji: '🔥',
               isMe: false,
-            ));
+            );
           }
           break;
         case 'claim_daberna':
@@ -117,17 +130,15 @@ class _GameScreenState extends State<GameScreen> {
             _finishGame(winnerName: name, iWonFullHouse: false);
           }
           break;
-        case 'chat':
+        case 'emote':
           final name = event.payload['name'] as String? ?? 'بازیکن';
-          final avatar = event.payload['avatar'] as String? ?? '😎';
-          final text = event.payload['text'] as String? ?? '';
-          if (text.isNotEmpty) {
-            _pushChat(ChatMessage(
+          final emoji = event.payload['emoji'] as String? ?? '';
+          if (emoji.isNotEmpty) {
+            _pushEmote(
               senderName: name,
-              senderAvatar: avatar,
-              text: text,
+              emoji: emoji,
               isMe: false,
-            ));
+            );
           }
           break;
       }
@@ -192,12 +203,11 @@ class _GameScreenState extends State<GameScreen> {
             if (!mounted || _gameOver || _lineClaimed) return;
             _lineClaimed = true;
             _lineWinnerName = bot.name;
-            _pushChat(ChatMessage(
+            _pushEmote(
               senderName: bot.name,
-              senderAvatar: bot.avatar,
-              text: 'یک خط پر کردم! 🔥',
+              emoji: '🔥',
               isMe: false,
-            ));
+            );
             setState(() {});
           });
         }
@@ -207,13 +217,12 @@ class _GameScreenState extends State<GameScreen> {
             if (!mounted || _gameOver) return;
             _finishGame(winnerName: bot.name, iWonFullHouse: false);
           });
-        } else if (_rng.nextDouble() < 0.08) {
-          _pushChat(ChatMessage(
+        } else if (_rng.nextDouble() < 0.09) {
+          _pushEmote(
             senderName: bot.name,
-            senderAvatar: bot.avatar,
-            text: BotEngine.randomReaction(),
+            emoji: BotEngine.randomReactionEmote(),
             isMe: false,
-          ));
+          );
         }
       });
     }
@@ -273,12 +282,11 @@ class _GameScreenState extends State<GameScreen> {
       'name': _profile.name,
       'avatar': _profile.avatarEmoji,
     });
-    _pushChat(ChatMessage(
+    _pushEmote(
       senderName: _profile.name,
-      senderAvatar: _profile.avatarEmoji,
-      text: 'خط اول رو زدم! 🎉',
+      emoji: '🎉',
       isMe: true,
-    ));
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppTheme.emerald,
@@ -363,12 +371,120 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  void _pushChat(ChatMessage msg) {
+  void _pushEmote({
+    required String senderName,
+    required String emoji,
+    required bool isMe,
+  }) {
     if (!mounted) return;
+    final id = ++_emoteCounter;
+    final popup = _EmotePopup(
+      id: id,
+      senderName: senderName,
+      emoji: emoji,
+      isMe: isMe,
+    );
     setState(() {
-      _chatFeed.insert(0, msg);
-      if (_chatFeed.length > 3) _chatFeed.removeLast();
+      _activeEmotes.insert(0, popup);
+      if (_activeEmotes.length > 3) _activeEmotes.removeLast();
     });
+    Future.delayed(const Duration(milliseconds: 3500), () {
+      if (!mounted) return;
+      setState(() {
+        _activeEmotes.removeWhere((e) => e.id == id);
+      });
+    });
+  }
+
+  void _sendEmote(String emoji) {
+    HapticFeedback.selectionClick();
+    widget.onlineService?.broadcast('emote', {
+      'name': _profile.name,
+      'emoji': emoji,
+    });
+    _pushEmote(
+      senderName: _profile.name,
+      emoji: emoji,
+      isMe: true,
+    );
+  }
+
+  void _showEmotePicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'ارسال شکلک',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: AppTheme.goldLight,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.2,
+                  ),
+                  itemCount: BotEngine.emoteOptions.length,
+                  itemBuilder: (_, i) {
+                    final emoji = BotEngine.emoteOptions[i];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _sendEmote(emoji);
+                      },
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppTheme.bgDark,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(fontSize: 30),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  int _unmarkedCalledCount(DabernaCard card) {
+    int count = 0;
+    for (final row in card.grid) {
+      for (final val in row) {
+        if (val != null &&
+            _calledNumbers.contains(val) &&
+            !card.markedNumbers.contains(val)) {
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   void _finishGame({required String winnerName, required bool iWonFullHouse}) {
@@ -469,8 +585,25 @@ class _GameScreenState extends State<GameScreen> {
             onPressed: () => Navigator.pop(context, _profile),
           ),
           actions: [
+            IconButton(
+              tooltip: 'ارسال شکلک',
+              onPressed: _showEmotePicker,
+              icon: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppTheme.gold.withOpacity(0.18),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppTheme.gold.withOpacity(0.6)),
+                ),
+                child: const Icon(
+                  Icons.emoji_emotions_rounded,
+                  color: AppTheme.goldLight,
+                  size: 20,
+                ),
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Center(
                 child: Text(
                   '💎 ${_profile.gems}',
@@ -484,15 +617,22 @@ class _GameScreenState extends State<GameScreen> {
           children: [
             _buildCallerHeader(currentNum, history),
             _buildOpponentsStrip(),
-            if (_chatFeed.isNotEmpty) _buildLiveChatBanner(),
+            if (_activeEmotes.isNotEmpty) _buildEmotePopupStrip(),
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                itemCount: _myCards.length,
-                itemBuilder: (_, i) => _buildDabernaCardWidget(_myCards[i]),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: _buildDabernaCardWidget(
+                      _myCards[_selectedCardIndex],
+                      key: ValueKey(_myCards[_selectedCardIndex].id),
+                    ),
+                  ),
+                ),
               ),
             ),
-            _buildPowerUpAndQuickChatBar(),
+            _buildBottomActionPanel(),
           ],
         ),
       ),
@@ -635,46 +775,72 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildLiveChatBanner() {
-    final msg = _chatFeed.first;
+  Widget _buildEmotePopupStrip() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppTheme.turquoise.withOpacity(0.14),
-        borderRadius: BorderRadius.circular(12),
-      ),
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      height: 76,
       child: Row(
-        children: [
-          Text(msg.senderAvatar),
-          const SizedBox(width: 6),
-          Text(
-            '${msg.senderName}: ',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-          ),
-          Expanded(
-            child: Text(
-              msg.text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: _activeEmotes.map((emote) {
+          return Container(
+            width: 96,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              color: emote.isMe
+                  ? AppTheme.gold.withOpacity(0.18)
+                  : AppTheme.surfaceDark,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: emote.isMe ? AppTheme.gold : AppTheme.turquoise.withOpacity(0.6),
+                width: 1.5,
+              ),
             ),
-          ),
-        ],
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  emote.emoji,
+                  style: const TextStyle(fontSize: 30),
+                ),
+                const SizedBox(height: 2),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  decoration: const BoxDecoration(
+                    color: AppTheme.bgDark,
+                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+                  ),
+                  child: Text(
+                    emote.senderName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
       ),
     );
   }
 
-  Widget _buildDabernaCardWidget(DabernaCard card) {
+  Widget _buildDabernaCardWidget(DabernaCard card, {Key? key}) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(10),
+      key: key,
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTheme.cardSurface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.turquoise.withOpacity(0.45)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.turquoise.withOpacity(0.55), width: 1.5),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -683,7 +849,7 @@ class _GameScreenState extends State<GameScreen> {
                 'کارت شماره ${card.id}',
                 style: const TextStyle(
                   fontWeight: FontWeight.w800,
-                  fontSize: 13,
+                  fontSize: 14,
                   color: AppTheme.goldLight,
                 ),
               ),
@@ -696,7 +862,7 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Directionality(
             textDirection: TextDirection.ltr,
             child: Column(
@@ -714,8 +880,8 @@ class _GameScreenState extends State<GameScreen> {
                         onTap: val != null ? () => _onCellTap(card, val) : null,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          height: 40,
-                          margin: const EdgeInsets.all(2),
+                          height: 50,
+                          margin: const EdgeInsets.all(2.5),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: val == null
@@ -723,16 +889,16 @@ class _GameScreenState extends State<GameScreen> {
                                 : isMarked
                                     ? AppTheme.turquoise
                                     : isCalled
-                                        ? AppTheme.gold.withOpacity(0.25)
+                                        ? AppTheme.gold.withOpacity(0.28)
                                         : AppTheme.bgDark,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(9),
                             border: Border.all(
                               color: isMarked
                                   ? AppTheme.goldLight
                                   : isCalled
                                       ? AppTheme.gold
                                       : Colors.white12,
-                              width: isCalled && !isMarked ? 1.5 : 1,
+                              width: isCalled && !isMarked ? 1.8 : 1,
                             ),
                           ),
                           child: val == null
@@ -740,8 +906,8 @@ class _GameScreenState extends State<GameScreen> {
                               : Text(
                                   '$val',
                                   style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
                                     color: isMarked
                                         ? AppTheme.bgDark
                                         : AppTheme.textPrimary,
@@ -760,7 +926,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildPowerUpAndQuickChatBar() {
+  Widget _buildBottomActionPanel() {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       decoration: const BoxDecoration(
@@ -858,37 +1024,92 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: BotEngine.quickChatOptions.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (_, i) {
-                final text = BotEngine.quickChatOptions[i];
-                return ActionChip(
-                  backgroundColor: AppTheme.bgDark,
-                  label: Text(text, style: const TextStyle(fontSize: 11)),
-                  onPressed: () {
-                    widget.onlineService?.broadcast('chat', {
-                      'name': _profile.name,
-                      'avatar': _profile.avatarEmoji,
-                      'text': text,
-                    });
-                    _pushChat(ChatMessage(
-                      senderName: _profile.name,
-                      senderAvatar: _profile.avatarEmoji,
-                      text: text,
-                      isMe: true,
-                    ));
-                  },
-                );
-              },
-            ),
-          ),
+          if (_myCards.length > 1) ...[
+            const SizedBox(height: 10),
+            _buildCardSwitcherBar(),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildCardSwitcherBar() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(_myCards.length, (i) {
+        final card = _myCards[i];
+        final isSelected = i == _selectedCardIndex;
+        final pendingHits = _unmarkedCalledCount(card);
+
+        return Expanded(
+          child: GestureDetector(
+            onTap: () {
+              if (_selectedCardIndex != i) {
+                HapticFeedback.selectionClick();
+                setState(() => _selectedCardIndex = i);
+              }
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              padding: EdgeInsets.symmetric(
+                vertical: isSelected ? 10 : 8,
+                horizontal: 8,
+              ),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppTheme.gold.withOpacity(0.22)
+                    : AppTheme.bgDark,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isSelected
+                      ? AppTheme.goldLight
+                      : pendingHits > 0
+                          ? AppTheme.coral
+                          : Colors.white12,
+                  width: isSelected ? 2 : 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'کارت ${i + 1}',
+                    style: TextStyle(
+                      fontSize: isSelected ? 13 : 12,
+                      fontWeight: FontWeight.w800,
+                      color: isSelected
+                          ? AppTheme.goldLight
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                  if (pendingHits > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.coral,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$pendingHits',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
     );
   }
 }
