@@ -90,9 +90,9 @@ class _GameScreenState extends State<GameScreen> {
       if (!mounted || _gameOver) return;
       switch (event.type) {
         case 'number':
-          final num = (event.payload['value'] as num?)?.toInt();
-          if (num != null && !_calledNumbers.contains(num)) {
-            _handleIncomingNumber(num);
+          final calledValue = (event.payload['value'] as num?)?.toInt();
+          if (calledValue != null && !_calledNumbers.contains(calledValue)) {
+            _handleIncomingNumber(calledValue);
           }
           break;
         case 'claim_line':
