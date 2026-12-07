@@ -10,6 +10,9 @@ class BotPlayer {
   final List<DabernaCard> cards;
   /// Slight chance a bot misses/delays a number so it feels genuinely human
   final double focusSkill;
+  /// Human-like reaction time (ms) before pressing Line / Daberna button
+  final int claimDelayMs;
+  final bool isRealPlayer;
 
   BotPlayer({
     required this.id,
@@ -18,11 +21,13 @@ class BotPlayer {
     required this.level,
     required this.cards,
     required this.focusSkill,
+    this.claimDelayMs = 1300,
+    this.isRealPlayer = false,
   });
 
-  int get bestRemaining => cards
-      .map((c) => c.remainingCount)
-      .reduce((a, b) => a < b ? a : b);
+  int get bestRemaining => cards.isEmpty
+      ? 15
+      : cards.map((c) => c.remainingCount).reduce((a, b) => a < b ? a : b);
 
   bool get hasAnyLine => cards.any((c) => c.hasAnyLine);
   bool get hasFullHouse => cards.any((c) => c.isFullHouse);
@@ -46,24 +51,30 @@ class ChatMessage {
 
 class BotEngine {
   static final Random _rng = Random();
+  static final List<String> _recentNames = [];
 
-  static const List<Map<String, String>> _persianProfiles = [
-    {'name': 'سارا_تهران', 'avatar': '👩🏻'},
-    {'name': 'امیرحسین', 'avatar': '🧔🏻'},
-    {'name': 'مهسا_98', 'avatar': '🧕🏻'},
-    {'name': 'رضایی_پرو', 'avatar': '🧑🏻‍💻'},
-    {'name': 'نیما_شیراز', 'avatar': '😎'},
-    {'name': 'پریناز', 'avatar': '🌸'},
-    {'name': 'کاوه_اصفهان', 'avatar': '🦁'},
-    {'name': 'نازنین_م', 'avatar': '✨'},
-    {'name': 'پویا_گیمر', 'avatar': '🎮'},
-    {'name': 'آیدا_77', 'avatar': '🦋'},
-    {'name': 'سهیل_کینگ', 'avatar': '👑'},
-    {'name': 'مریم_بانو', 'avatar': '🌷'},
-    {'name': 'آرش_توربو', 'avatar': '⚡'},
-    {'name': 'شبنم_تبریز', 'avatar': '🌙'},
-    {'name': 'فرهاد_م', 'avatar': '🎩'},
-    {'name': 'الناز_خ', 'avatar': '💫'},
+  static const List<String> _firstNames = [
+    'سارا', 'امیر', 'مهسا', 'رضا', 'نیما', 'پریناز', 'کاوه', 'نازنین',
+    'پویا', 'آیدا', 'سهیل', 'مریم', 'آرش', 'شبنم', 'فرهاد', 'الناز',
+    'علی', 'زهرا', 'حسین', 'فاطمه', 'مهدی', 'نگار', 'سینا', 'هستی',
+    'پدرام', 'شقایق', 'امیرحسین', 'یاسمن', 'بهنام', 'ملیکا', 'سعید', 'دنیا',
+    'حمید', 'ستاره', 'احسان', 'آرزو', 'رامین', 'غزل', 'میلاد', 'تارا',
+    'کیان', 'رها', 'سامان', 'باران', 'ماهان', 'سوگند', 'شایان', 'پریسا',
+    'عرفان', 'نرگس', 'پارسا', 'سحر', 'مرتضی', 'لیلا', 'یاسر', 'مینا',
+  ];
+
+  static const List<String> _suffixes = [
+    '', '', '', // natural plain names
+    '_تهران', '_شیراز', '_اصفهان', '_تبریز', '_مشهد', '_رشت', '_کرج',
+    '_77', '_78', '_79', '_80', '_81', '_82', '_98', '_99', '_01',
+    '_م', '_خ', '_ن', '_س', '_پرو', '_گیمر', '_کینگ', '_توربو', '_استار',
+    '1375', '1378', '1380', '2024', '_جونیور', '_پلاس',
+  ];
+
+  static const List<String> _avatars = [
+    '👩🏻', '🧔🏻', '🧕🏻', '🧑🏻‍💻', '😎', '🌸', '🦁', '✨',
+    '🎮', '🦋', '👑', '🌷', '⚡', '🌙', '🎩', '💫',
+    '🦊', '🐼', '🔥', '🎯', '🍀', '🌟', '🎵', '💎',
   ];
 
   static const List<String> quickChatOptions = [
@@ -80,6 +91,8 @@ class BotEngine {
     'بزن بریم! 🔥',
     'امشب دست منه 😎',
     'موفق باشید بچه‌ها ✨',
+    'سلام بچه‌ها، بزنیم! 🎯',
+    'یه دست مشتی بریم 🙌',
   ];
 
   static const List<String> _botReactionPool = [
@@ -88,25 +101,47 @@ class BotEngine {
     'چه نزدیکه! 🔥',
     'شانس آوردی 👏',
     'وای دو تا مونده 😱',
+    'عجب دستی شده! 🤩',
+    'یه دونه دیگه بیاد حله 🤞',
   ];
+
+  static String _generateUniqueName(Set<String> usedInRoom) {
+    for (int attempt = 0; attempt < 40; attempt++) {
+      final first = _firstNames[_rng.nextInt(_firstNames.length)];
+      final suffix = _suffixes[_rng.nextInt(_suffixes.length)];
+      final candidate = '$first$suffix';
+      if (!usedInRoom.contains(candidate) && !_recentNames.contains(candidate)) {
+        _recentNames.add(candidate);
+        if (_recentNames.length > 45) {
+          _recentNames.removeAt(0);
+        }
+        usedInRoom.add(candidate);
+        return candidate;
+      }
+    }
+    final fallback = '${_firstNames[_rng.nextInt(_firstNames.length)]}_${10 + _rng.nextInt(89)}';
+    usedInRoom.add(fallback);
+    return fallback;
+  }
 
   static List<BotPlayer> generateRoomBots({
     required int count,
     int maxCardsPerBot = 2,
+    Set<String>? excludeNames,
   }) {
-    final shuffled = List<Map<String, String>>.from(_persianProfiles)
-      ..shuffle(_rng);
-
+    final used = <String>{...?excludeNames};
     return List.generate(count, (i) {
-      final profile = shuffled[i % shuffled.length];
+      final name = _generateUniqueName(used);
+      final avatar = _avatars[_rng.nextInt(_avatars.length)];
       final cardCount = 1 + _rng.nextInt(maxCardsPerBot);
       return BotPlayer(
-        id: 'bot_${i + 1}',
-        name: profile['name']!,
-        avatar: profile['avatar']!,
-        level: 2 + _rng.nextInt(18),
+        id: 'bot_${DateTime.now().microsecondsSinceEpoch}_$i',
+        name: name,
+        avatar: avatar,
+        level: 2 + _rng.nextInt(24),
         cards: CardGenerator.generateMultiple(cardCount),
-        focusSkill: 0.82 + _rng.nextDouble() * 0.14,
+        focusSkill: 0.80 + _rng.nextDouble() * 0.15,
+        claimDelayMs: 900 + _rng.nextInt(1400),
       );
     });
   }

@@ -7,7 +7,7 @@ class RoomTier {
   final int cardPrice;
   final int linePrize;
   final int fullHousePrize;
-  final int onlineCount;
+  final int maxPlayers;
   final Color accentColor;
   final String badge;
 
@@ -18,7 +18,7 @@ class RoomTier {
     required this.cardPrice,
     required this.linePrize,
     required this.fullHousePrize,
-    required this.onlineCount,
+    this.maxPlayers = 6,
     required this.accentColor,
     required this.badge,
   });
@@ -31,7 +31,6 @@ class RoomTier {
       cardPrice: 50,
       linePrize: 75,
       fullHousePrize: 220,
-      onlineCount: 142,
       accentColor: Color(0xFF2EC4B6),
       badge: 'پرطرفدار',
     ),
@@ -42,7 +41,6 @@ class RoomTier {
       cardPrice: 150,
       linePrize: 250,
       fullHousePrize: 750,
-      onlineCount: 86,
       accentColor: Color(0xFFFFB703),
       badge: 'حرفه‌ای',
     ),
@@ -53,7 +51,6 @@ class RoomTier {
       cardPrice: 400,
       linePrize: 700,
       fullHousePrize: 2200,
-      onlineCount: 38,
       accentColor: Color(0xFFE76F51),
       badge: 'VIP',
     ),

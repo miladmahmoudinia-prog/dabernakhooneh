@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
+import '../services/online_room_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import 'leaderboard_screen.dart';
@@ -348,11 +349,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppTheme.emerald.withOpacity(0.2),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.circle, size: 8, color: AppTheme.turquoise),
-                  SizedBox(width: 6),
-                  Text('۲۶۶ نفر آنلاین', style: TextStyle(fontSize: 12)),
+                  Icon(
+                    Icons.circle,
+                    size: 8,
+                    color: OnlineRoomService.isOnlineEnabled
+                        ? AppTheme.turquoise
+                        : AppTheme.gold,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    OnlineRoomService.isOnlineEnabled
+                        ? 'سرور آنلاین متصل'
+                        : 'آماده شروع بازی',
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -541,7 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const Spacer(),
                   Text(
-                    '👥 ${room.onlineCount} نفر در حال بازی',
+                    '👥 اتاق ${room.maxPlayers} نفره',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppTheme.textSecondary,

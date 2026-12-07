@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../engine/bot_engine.dart';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
+import '../services/online_room_service.dart';
 import '../theme/app_theme.dart';
 import 'game_screen.dart';
 
@@ -23,63 +25,128 @@ class MatchmakingScreen extends StatefulWidget {
 }
 
 class _MatchmakingScreenState extends State<MatchmakingScreen> {
-  late final List<BotPlayer> _allBots;
-  final List<BotPlayer> _joinedBots = [];
-  Timer? _timer;
+  final List<BotPlayer> _opponents = [];
+  OnlineRoomService? _onlineService;
+  StreamSubscription<List<BotPlayer>>? _peersSub;
+  Timer? _backfillTimer;
+  Timer? _botJoinTimer;
   bool _starting = false;
+  bool _navigatedToGame = false;
+
+  int get _neededOpponents => widget.room.maxPlayers - 1;
 
   @override
   void initState() {
     super.initState();
-    _allBots = BotEngine.generateRoomBots(count: 5, maxCardsPerBot: 2);
-    _startJoining();
+    _initMatchmaking();
   }
 
-  void _startJoining() {
+  Future<void> _initMatchmaking() async {
+    if (OnlineRoomService.isOnlineEnabled) {
+      final pid = 'p_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}';
+      _onlineService = OnlineRoomService(playerId: pid);
+      _peersSub = _onlineService!.peersStream.listen((peers) {
+        if (!mounted || _starting) return;
+        setState(() {
+          _opponents
+            ..removeWhere((p) => p.isRealPlayer)
+            ..insertAll(0, peers.take(_neededOpponents));
+        });
+        if (_opponents.length >= _neededOpponents) {
+          _launchGame();
+        }
+      });
+
+      await _onlineService!.joinRoom(
+        roomTierId: widget.room.id,
+        profile: widget.profile,
+      );
+
+      // Wait up to 6 seconds for real players, then smart-backfill remaining slots
+      _backfillTimer = Timer(const Duration(seconds: 6), _startSmartBackfill);
+    } else {
+      _startSmartBackfill();
+    }
+  }
+
+  void _startSmartBackfill() {
+    if (!mounted || _starting) return;
+    final remaining = _neededOpponents - _opponents.length;
+    if (remaining <= 0) {
+      _launchGame();
+      return;
+    }
+
+    final excludeNames = <String>{
+      widget.profile.name,
+      ..._opponents.map((e) => e.name),
+    };
+    final botsToAdd = BotEngine.generateRoomBots(
+      count: remaining,
+      maxCardsPerBot: 2,
+      excludeNames: excludeNames,
+    );
+
     int idx = 0;
-    _timer = Timer.periodic(const Duration(milliseconds: 520), (timer) {
-      if (!mounted) {
+    _botJoinTimer = Timer.periodic(const Duration(milliseconds: 520), (timer) {
+      if (!mounted || _starting) {
         timer.cancel();
         return;
       }
-      if (idx < _allBots.length) {
+      if (_opponents.length < _neededOpponents && idx < botsToAdd.length) {
         setState(() {
-          _joinedBots.add(_allBots[idx]);
+          _opponents.add(botsToAdd[idx]);
           idx++;
         });
       } else {
         timer.cancel();
-        setState(() => _starting = true);
-        Future.delayed(const Duration(milliseconds: 700), () async {
-          if (!mounted) return;
-          final updated = await Navigator.pushReplacement<PlayerProfile, PlayerProfile>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GameScreen(
-                room: widget.room,
-                cardCount: widget.cardCount,
-                profile: widget.profile,
-                bots: _allBots,
-              ),
-            ),
-          );
-          if (mounted && updated != null) {
-            Navigator.pop(context, updated);
-          }
-        });
+        _launchGame();
+      }
+    });
+  }
+
+  void _launchGame() {
+    if (_starting || !mounted) return;
+    _backfillTimer?.cancel();
+    _botJoinTimer?.cancel();
+    setState(() => _starting = true);
+
+    Future.delayed(const Duration(milliseconds: 700), () async {
+      if (!mounted) return;
+      _navigatedToGame = true;
+      final updated =
+          await Navigator.pushReplacement<PlayerProfile, PlayerProfile>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GameScreen(
+            room: widget.room,
+            cardCount: widget.cardCount,
+            profile: widget.profile,
+            bots: List<BotPlayer>.from(_opponents),
+            onlineService: _onlineService,
+          ),
+        ),
+      );
+      if (mounted && updated != null) {
+        Navigator.pop(context, updated);
       }
     });
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _backfillTimer?.cancel();
+    _botJoinTimer?.cancel();
+    _peersSub?.cancel();
+    if (!_navigatedToGame) {
+      _onlineService?.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalJoined = _joinedBots.length + 1;
+    final totalJoined = _opponents.length + 1;
     return Scaffold(
       appBar: AppBar(title: Text(widget.room.title)),
       body: Padding(
@@ -90,7 +157,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
             Text(
               _starting
                   ? 'اتاق تکمیل شد! در حال شروع...'
-                  : 'در حال پیدا کردن هم‌بازی‌ها ($totalJoined / 6)',
+                  : 'در حال پیدا کردن هم‌بازی‌ها ($totalJoined / ${widget.room.maxPlayers})',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
@@ -112,13 +179,13 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
                     subtitle: 'سطح ${widget.profile.level}',
                     isMe: true,
                   ),
-                  ...List.generate(5, (i) {
-                    if (i < _joinedBots.length) {
-                      final bot = _joinedBots[i];
+                  ...List.generate(_neededOpponents, (i) {
+                    if (i < _opponents.length) {
+                      final player = _opponents[i];
                       return _playerSlot(
-                        name: bot.name,
-                        avatar: bot.avatar,
-                        subtitle: 'سطح ${bot.level}',
+                        name: player.name,
+                        avatar: player.avatar,
+                        subtitle: 'سطح ${player.level}',
                         isMe: false,
                       );
                     }

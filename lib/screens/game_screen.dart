@@ -7,6 +7,7 @@ import '../engine/card_generator.dart';
 import '../models/daberna_card.dart';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
+import '../services/online_room_service.dart';
 import '../theme/app_theme.dart';
 
 class GameScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class GameScreen extends StatefulWidget {
   final int cardCount;
   final PlayerProfile profile;
   final List<BotPlayer> bots;
+  final OnlineRoomService? onlineService;
 
   const GameScreen({
     super.key,
@@ -21,6 +23,7 @@ class GameScreen extends StatefulWidget {
     required this.cardCount,
     required this.profile,
     required this.bots,
+    this.onlineService,
   });
 
   @override
@@ -36,6 +39,7 @@ class _GameScreenState extends State<GameScreen> {
   final List<ChatMessage> _chatFeed = [];
 
   Timer? _callTimer;
+  StreamSubscription<OnlineRoomEvent>? _onlineSub;
   int _drawIndex = 0;
   bool _lineClaimed = false;
   String? _lineWinnerName;
@@ -44,6 +48,12 @@ class _GameScreenState extends State<GameScreen> {
   int _coinsWonThisRound = 0;
   int _xpEarnedThisRound = 20;
 
+  bool get _iHaveLineReady => !_lineClaimed && _myCards.any((c) => c.hasAnyLine);
+  bool get _iHaveDabernaReady => !_gameOver && _myCards.any((c) => c.isFullHouse);
+
+  bool get _isOnlineHost =>
+      widget.onlineService == null || widget.onlineService!.isHost;
+
   @override
   void initState() {
     super.initState();
@@ -51,19 +61,77 @@ class _GameScreenState extends State<GameScreen> {
     _myCards = CardGenerator.generateMultiple(widget.cardCount);
     _deck = List<int>.generate(90, (i) => i + 1)..shuffle(_rng);
 
-    // Initial bot greeting
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted || _gameOver) return;
-      final bot = widget.bots[_rng.nextInt(widget.bots.length)];
-      _pushChat(ChatMessage(
-        senderName: bot.name,
-        senderAvatar: bot.avatar,
-        text: BotEngine.randomGreeting(),
-        isMe: false,
-      ));
-    });
+    _listenOnlineEvents();
 
-    _startCaller();
+    // Initial bot greeting
+    final simulatedBots = widget.bots.where((b) => !b.isRealPlayer).toList();
+    if (simulatedBots.isNotEmpty) {
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (!mounted || _gameOver) return;
+        final bot = simulatedBots[_rng.nextInt(simulatedBots.length)];
+        _pushChat(ChatMessage(
+          senderName: bot.name,
+          senderAvatar: bot.avatar,
+          text: BotEngine.randomGreeting(),
+          isMe: false,
+        ));
+      });
+    }
+
+    if (_isOnlineHost) {
+      _startCaller();
+    }
+  }
+
+  void _listenOnlineEvents() {
+    final service = widget.onlineService;
+    if (service == null) return;
+    _onlineSub = service.eventsStream.listen((event) {
+      if (!mounted || _gameOver) return;
+      switch (event.type) {
+        case 'number':
+          final num = (event.payload['value'] as num?)?.toInt();
+          if (num != null && !_calledNumbers.contains(num)) {
+            _handleIncomingNumber(num);
+          }
+          break;
+        case 'claim_line':
+          if (!_lineClaimed) {
+            final name = event.payload['name'] as String? ?? 'بازیکن';
+            final avatar = event.payload['avatar'] as String? ?? '😎';
+            setState(() {
+              _lineClaimed = true;
+              _lineWinnerName = name;
+            });
+            _pushChat(ChatMessage(
+              senderName: name,
+              senderAvatar: avatar,
+              text: 'یک خط پر کردم! 🔥',
+              isMe: false,
+            ));
+          }
+          break;
+        case 'claim_daberna':
+          if (!_gameOver) {
+            final name = event.payload['name'] as String? ?? 'بازیکن';
+            _finishGame(winnerName: name, iWonFullHouse: false);
+          }
+          break;
+        case 'chat':
+          final name = event.payload['name'] as String? ?? 'بازیکن';
+          final avatar = event.payload['avatar'] as String? ?? '😎';
+          final text = event.payload['text'] as String? ?? '';
+          if (text.isNotEmpty) {
+            _pushChat(ChatMessage(
+              senderName: name,
+              senderAvatar: avatar,
+              text: text,
+              isMe: false,
+            ));
+          }
+          break;
+      }
+    });
   }
 
   void _startCaller() {
@@ -79,6 +147,11 @@ class _GameScreenState extends State<GameScreen> {
 
   void _callNextNumber() {
     final num = _deck[_drawIndex++];
+    widget.onlineService?.broadcast('number', {'value': num});
+    _handleIncomingNumber(num);
+  }
+
+  void _handleIncomingNumber(int num) {
     setState(() {
       _calledNumbers.insert(0, num);
     });
@@ -89,7 +162,7 @@ class _GameScreenState extends State<GameScreen> {
           card.markNumber(num);
         }
       }
-      _checkMyWinConditions();
+      setState(() {});
     }
 
     _processBotsForNumber(num);
@@ -97,6 +170,7 @@ class _GameScreenState extends State<GameScreen> {
 
   void _processBotsForNumber(int num) {
     for (final bot in widget.bots) {
+      if (bot.isRealPlayer) continue;
       final hasNum = bot.cards.any((c) => c.containsNumber(num));
       if (!hasNum) continue;
 
@@ -112,20 +186,27 @@ class _GameScreenState extends State<GameScreen> {
           }
         });
 
+        // Bot must also "press" Line / Daberna with human reaction delay
         if (!_lineClaimed && bot.hasAnyLine) {
-          _lineClaimed = true;
-          _lineWinnerName = bot.name;
-          _pushChat(ChatMessage(
-            senderName: bot.name,
-            senderAvatar: bot.avatar,
-            text: 'یک خط پر کردم! 🔥',
-            isMe: false,
-          ));
-          setState(() {});
+          Future.delayed(Duration(milliseconds: bot.claimDelayMs), () {
+            if (!mounted || _gameOver || _lineClaimed) return;
+            _lineClaimed = true;
+            _lineWinnerName = bot.name;
+            _pushChat(ChatMessage(
+              senderName: bot.name,
+              senderAvatar: bot.avatar,
+              text: 'یک خط پر کردم! 🔥',
+              isMe: false,
+            ));
+            setState(() {});
+          });
         }
 
         if (bot.hasFullHouse && !_gameOver) {
-          _finishGame(winnerName: bot.name, iWonFullHouse: false);
+          Future.delayed(Duration(milliseconds: bot.claimDelayMs), () {
+            if (!mounted || _gameOver) return;
+            _finishGame(winnerName: bot.name, iWonFullHouse: false);
+          });
         } else if (_rng.nextDouble() < 0.08) {
           _pushChat(ChatMessage(
             senderName: bot.name,
@@ -158,36 +239,78 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       card.markNumber(number);
     });
-    _checkMyWinConditions();
   }
 
-  void _checkMyWinConditions() {
-    if (!_lineClaimed && _myCards.any((c) => c.hasAnyLine)) {
-      setState(() {
-        _lineClaimed = true;
-        _lineWinnerName = _profile.name;
-        _coinsWonThisRound += widget.room.linePrize;
-        _xpEarnedThisRound += 40;
-      });
-      _pushChat(ChatMessage(
-        senderName: _profile.name,
-        senderAvatar: _profile.avatarEmoji,
-        text: 'خط اول رو زدم! 🎉',
-        isMe: true,
-      ));
+  void _onClaimLinePressed() {
+    if (_gameOver) return;
+    if (_lineClaimed) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.emerald,
-          content: Text('آفرین! جایزه خط اول (+${widget.room.linePrize} سکه) مال تو شد! 🎉'),
+        SnackBar(content: Text('خط اول رو $_lineWinnerName زودتر زد!')),
+      );
+      return;
+    }
+    if (!_myCards.any((c) => c.hasAnyLine)) {
+      HapticFeedback.lightImpact();
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هنوز هیچ خطت کامل نشده! اول همه ۵ عدد یک ردیف رو پر کن.'),
+          duration: Duration(milliseconds: 1200),
         ),
       );
+      return;
     }
 
-    if (_myCards.any((c) => c.isFullHouse) && !_gameOver) {
-      _coinsWonThisRound += widget.room.fullHousePrize;
-      _xpEarnedThisRound += 100;
-      _finishGame(winnerName: _profile.name, iWonFullHouse: true);
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _lineClaimed = true;
+      _lineWinnerName = _profile.name;
+      _coinsWonThisRound += widget.room.linePrize;
+      _xpEarnedThisRound += 40;
+    });
+    widget.onlineService?.broadcast('claim_line', {
+      'name': _profile.name,
+      'avatar': _profile.avatarEmoji,
+    });
+    _pushChat(ChatMessage(
+      senderName: _profile.name,
+      senderAvatar: _profile.avatarEmoji,
+      text: 'خط اول رو زدم! 🎉',
+      isMe: true,
+    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.emerald,
+        content: Text(
+          'آفرین! جایزه خط اول (+${widget.room.linePrize} سکه) مال تو شد! 🎉',
+        ),
+      ),
+    );
+  }
+
+  void _onClaimDabernaPressed() {
+    if (_gameOver) return;
+    if (!_myCards.any((c) => c.isFullHouse)) {
+      HapticFeedback.lightImpact();
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هنوز دبرنا نشدی! باید هر ۱۵ عدد یک کارتت کامل پر بشه.'),
+          duration: Duration(milliseconds: 1300),
+        ),
+      );
+      return;
     }
+
+    HapticFeedback.heavyImpact();
+    widget.onlineService?.broadcast('claim_daberna', {
+      'name': _profile.name,
+      'avatar': _profile.avatarEmoji,
+    });
+    _coinsWonThisRound += widget.room.fullHousePrize;
+    _xpEarnedThisRound += 100;
+    _finishGame(winnerName: _profile.name, iWonFullHouse: true);
   }
 
   void _useLuckyDaub() {
@@ -219,7 +342,6 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ),
     );
-    _checkMyWinConditions();
   }
 
   void _toggleAutoDaub() {
@@ -239,7 +361,6 @@ class _GameScreenState extends State<GameScreen> {
         }
       }
     });
-    _checkMyWinConditions();
   }
 
   void _pushChat(ChatMessage msg) {
@@ -324,6 +445,8 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _callTimer?.cancel();
+    _onlineSub?.cancel();
+    widget.onlineService?.dispose();
     super.dispose();
   }
 
@@ -647,6 +770,69 @@ class _GameScreenState extends State<GameScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Manual Claim Buttons: Line & Daberna (fastest tap wins!)
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: ElevatedButton.icon(
+                  onPressed: _lineClaimed ? null : _onClaimLinePressed,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _iHaveLineReady
+                        ? AppTheme.gold
+                        : AppTheme.bgDark,
+                    foregroundColor: _iHaveLineReady
+                        ? AppTheme.bgDark
+                        : AppTheme.textSecondary,
+                    side: BorderSide(
+                      color: _iHaveLineReady ? AppTheme.goldLight : Colors.white24,
+                      width: _iHaveLineReady ? 2 : 1,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  icon: const Icon(Icons.linear_scale_rounded, size: 18),
+                  label: Text(
+                    _lineClaimed
+                        ? 'خط اول گرفته شد'
+                        : _iHaveLineReady
+                            ? 'بزن یک خط! 🔥'
+                            : 'یک خط!',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: ElevatedButton.icon(
+                  onPressed: _onClaimDabernaPressed,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _iHaveDabernaReady
+                        ? AppTheme.emerald
+                        : AppTheme.coral.withOpacity(0.85),
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: _iHaveDabernaReady ? AppTheme.goldLight : Colors.white24,
+                      width: _iHaveDabernaReady ? 2.5 : 1,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  icon: const Icon(Icons.emoji_events_rounded, size: 20),
+                  label: Text(
+                    _iHaveDabernaReady ? 'بزن دبرناااا! 🎉' : 'دبرنا! 🏆',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -685,6 +871,11 @@ class _GameScreenState extends State<GameScreen> {
                   backgroundColor: AppTheme.bgDark,
                   label: Text(text, style: const TextStyle(fontSize: 11)),
                   onPressed: () {
+                    widget.onlineService?.broadcast('chat', {
+                      'name': _profile.name,
+                      'avatar': _profile.avatarEmoji,
+                      'text': text,
+                    });
                     _pushChat(ChatMessage(
                       senderName: _profile.name,
                       senderAvatar: _profile.avatarEmoji,
