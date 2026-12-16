@@ -26,29 +26,19 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android platform files if missing
-        run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android --org ir.dabernakhooneh --project-name dabernakhooneh .
-            rm -f test/widget_test.dart
-          fi
-
-      - name: Configure Persian app name and internet permission
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/android:label="dabernakhooneh"/android:label="دبرناخونه"/g' "$MANIFEST"
-          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' "$MANIFEST"
-          fi
-
       - name: Install dependencies
         run: flutter pub get
 
       - name: Analyze code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Test rules, wallet and game flow
+        run: flutter test --no-pub
+
       - name: Build Release APK
-        run: flutter build apk --release
+        env:
+          BAZAAR_PUBLIC_KEY: ${{ secrets.BAZAAR_PUBLIC_KEY }}
+        run: flutter build apk --release --no-pub --dart-define="BAZAAR_PUBLIC_KEY=$BAZAAR_PUBLIC_KEY"
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4

@@ -1,15 +1,16 @@
 name: dabernakhooneh
 description: دبرناخونه - بازی آنلاین و دورهمی دبرنا
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.6.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  google_fonts: ^6.2.1
+  flutter_poolakey: 2.2.0+1.0.0
+  crypto: ^3.0.5
   shared_preferences: ^2.3.2
   supabase_flutter: ^2.8.0
 
@@ -20,3 +21,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn.ttf
+  assets:
+    - assets/fonts/OFL.txt

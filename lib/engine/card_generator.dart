@@ -35,9 +35,7 @@ class CardGenerator {
       bool valid = true;
       for (final col in colOrder) {
         final count = colCounts[col];
-        final availableRows = [0, 1, 2]
-            .where((r) => rowCounts[r] < 5)
-            .toList()
+        final availableRows = [0, 1, 2].where((r) => rowCounts[r] < 5).toList()
           ..shuffle(_rng);
 
         // Prefer rows with fewer items to balance nicely
@@ -54,7 +52,10 @@ class CardGenerator {
         }
       }
 
-      if (valid && rowCounts[0] == 5 && rowCounts[1] == 5 && rowCounts[2] == 5) {
+      if (valid &&
+          rowCounts[0] == 5 &&
+          rowCounts[1] == 5 &&
+          rowCounts[2] == 5) {
         break;
       }
     }

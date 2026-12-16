@@ -1,5 +1,6 @@
 class DabernaCard {
   final int id;
+
   /// 3 rows x 9 columns. null means empty cell.
   final List<List<int?>> grid;
   final Set<int> markedNumbers;

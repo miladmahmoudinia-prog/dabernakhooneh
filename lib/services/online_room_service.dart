@@ -33,7 +33,7 @@ class OnlineRoomService {
     try {
       await Supabase.initialize(
         url: OnlineConfig.supabaseUrl,
-        anonKey: OnlineConfig.supabaseAnonKey,
+        publishableKey: OnlineConfig.supabaseAnonKey,
       );
       _initialized = true;
     } catch (e) {

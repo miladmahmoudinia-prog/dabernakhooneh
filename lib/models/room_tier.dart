@@ -1,58 +1,31 @@
 import 'package:flutter/material.dart';
 
-class RoomTier {
-  final String id;
-  final String title;
-  final String subtitle;
-  final int cardPrice;
-  final int linePrize;
-  final int fullHousePrize;
-  final int maxPlayers;
+enum RoomTier {
+  training('practice', 'میز تمرینی', 0, 0, 0, 0, 1, Color(0xFFA3B9EA),
+      Icons.school_rounded),
+  gathering('dorehami', 'دورهمی', 50, 75, 220, 1, 1, Color(0xFF52E1C5),
+      Icons.local_cafe_rounded),
+  hangout('patogh', 'پاتوق', 150, 225, 690, 2, 3, Color(0xFFFFCF61),
+      Icons.local_fire_department_rounded),
+  royal('shahneshin', 'شاه‌نشین', 400, 650, 1900, 3, 6, Color(0xFFFF977C),
+      Icons.diamond_rounded);
+
+  const RoomTier(
+      this.id,
+      this.title,
+      this.cardPrice,
+      this.linePrize,
+      this.fullHousePrize,
+      this.factor,
+      this.minLevel,
+      this.accentColor,
+      this.icon);
+  final String id, title;
+  final int cardPrice, linePrize, fullHousePrize, factor, minLevel;
   final Color accentColor;
-  final String badge;
-
-  const RoomTier({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.cardPrice,
-    required this.linePrize,
-    required this.fullHousePrize,
-    this.maxPlayers = 6,
-    required this.accentColor,
-    required this.badge,
-  });
-
-  static const List<RoomTier> allTiers = [
-    RoomTier(
-      id: 'dorehami',
-      title: 'اتاق دورهمی',
-      subtitle: 'مناسب شروع، صمیمی و پرسرعت',
-      cardPrice: 50,
-      linePrize: 75,
-      fullHousePrize: 220,
-      accentColor: Color(0xFF2EC4B6),
-      badge: 'پرطرفدار',
-    ),
-    RoomTier(
-      id: 'patogh',
-      title: 'اتاق پاتوق',
-      subtitle: 'رقابت داغ با جایزه سکه‌ای بالا',
-      cardPrice: 150,
-      linePrize: 250,
-      fullHousePrize: 750,
-      accentColor: Color(0xFFFFB703),
-      badge: 'حرفه‌ای',
-    ),
-    RoomTier(
-      id: 'shahneshin',
-      title: 'اتاق شاه‌نشین VIP',
-      subtitle: 'ویژه بازیکنان لیگ و امتیاز دوبل',
-      cardPrice: 400,
-      linePrize: 700,
-      fullHousePrize: 2200,
-      accentColor: Color(0xFFE76F51),
-      badge: 'VIP',
-    ),
-  ];
+  final IconData icon;
+  int get maxPlayers => practice ? 4 : 6;
+  bool get practice => this == training;
+  int get callMs => [3000, 2600, 2250, 1900][index];
+  static const allTiers = [gathering, hangout, royal];
 }

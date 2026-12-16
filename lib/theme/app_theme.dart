@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   static const Color bgDark = Color(0xFF0B132B);
@@ -23,7 +22,8 @@ class AppTheme {
         surface: surfaceDark,
         error: coral,
       ),
-      textTheme: GoogleFonts.vazirmatnTextTheme(base.textTheme).apply(
+      textTheme: base.textTheme.apply(
+        fontFamily: 'Vazirmatn',
         bodyColor: textPrimary,
         displayColor: textPrimary,
       ),
@@ -31,7 +31,8 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
-        titleTextStyle: GoogleFonts.vazirmatn(
+        titleTextStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
           fontSize: 20,
           fontWeight: FontWeight.w800,
           color: textPrimary,
@@ -41,7 +42,8 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: gold,
           foregroundColor: bgDark,
-          textStyle: GoogleFonts.vazirmatn(
+          textStyle: const TextStyle(
+            fontFamily: 'Vazirmatn',
             fontSize: 16,
             fontWeight: FontWeight.w800,
           ),

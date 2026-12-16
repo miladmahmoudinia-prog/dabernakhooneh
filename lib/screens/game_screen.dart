@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../engine/bot_engine.dart';
 import '../engine/card_generator.dart';
+import '../engine/progression.dart';
+import '../theme/widgets.dart';
 import '../models/daberna_card.dart';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
@@ -11,6 +13,7 @@ import '../services/online_room_service.dart';
 import '../theme/app_theme.dart';
 
 class GameScreen extends StatefulWidget {
+  final Future<void> Function(PlayerProfile) onSave;
   final RoomTier room;
   final int cardCount;
   final PlayerProfile profile;
@@ -19,6 +22,7 @@ class GameScreen extends StatefulWidget {
 
   const GameScreen({
     super.key,
+    required this.onSave,
     required this.room,
     required this.cardCount,
     required this.profile,
@@ -61,14 +65,29 @@ class _GameScreenState extends State<GameScreen> {
   String? _lineWinnerName;
   bool _gameOver = false;
   bool _autoDaub = false;
-  int _coinsWonThisRound = 0;
-  int _xpEarnedThisRound = 20;
+  bool _wonLine = false, _usedLucky = false, _leaving = false;
+  Timer? _endTimer;
+  Timer? _hostWatch;
+  bool _localFallback = false;
+  bool _showNumbers = false;
+  Future<void> _writes = Future.value();
+  Future<void> _store(PlayerProfile p) {
+    final saved = _writes.then((_) => widget.onSave(p));
+    _writes = saved.catchError((Object error) {
+      if (mounted) notice(context, 'ذخیره انجام نشد. دوباره تلاش کن.');
+    });
+    return saved;
+  }
 
-  bool get _iHaveLineReady => !_lineClaimed && _myCards.any((c) => c.hasAnyLine);
-  bool get _iHaveDabernaReady => !_gameOver && _myCards.any((c) => c.isFullHouse);
+  bool get _iHaveLineReady =>
+      !_lineClaimed && _myCards.any((c) => c.hasAnyLine);
+  bool get _iHaveDabernaReady =>
+      !_gameOver && _myCards.any((c) => c.isFullHouse);
 
   bool get _isOnlineHost =>
-      widget.onlineService == null || widget.onlineService!.isHost;
+      _localFallback ||
+      widget.onlineService == null ||
+      widget.onlineService!.isHost;
 
   @override
   void initState() {
@@ -95,7 +114,22 @@ class _GameScreenState extends State<GameScreen> {
 
     if (_isOnlineHost) {
       _startCaller();
+    } else {
+      _watchHost();
     }
+  }
+
+  void _watchHost() {
+    _hostWatch?.cancel();
+    _hostWatch = Timer(const Duration(seconds: 9), () {
+      if (!mounted || _gameOver || _calledNumbers.length == 90) return;
+      _localFallback = true;
+      _onlineSub?.cancel();
+      _deck.removeWhere(_calledNumbers.contains);
+      _drawIndex = 0;
+      notice(context, 'ارتباط با میز قطع شد. دست را روی گوشی ادامه بده.');
+      _startCaller();
+    });
   }
 
   void _listenOnlineEvents() {
@@ -106,7 +140,12 @@ class _GameScreenState extends State<GameScreen> {
       switch (event.type) {
         case 'number':
           final calledValue = (event.payload['value'] as num?)?.toInt();
-          if (calledValue != null && !_calledNumbers.contains(calledValue)) {
+          if (_callTimer == null &&
+              calledValue != null &&
+              calledValue >= 1 &&
+              calledValue <= 90 &&
+              !_calledNumbers.contains(calledValue)) {
+            _watchHost();
             _handleIncomingNumber(calledValue);
           }
           break;
@@ -147,7 +186,8 @@ class _GameScreenState extends State<GameScreen> {
 
   void _startCaller() {
     _callNextNumber();
-    _callTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
+    _callTimer =
+        Timer.periodic(Duration(milliseconds: widget.room.callMs), (_) {
       if (_gameOver || _drawIndex >= _deck.length) {
         _callTimer?.cancel();
         return;
@@ -156,9 +196,13 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  void _broadcast(String type, Map<String, dynamic> data) {
+    if (!_localFallback) widget.onlineService?.broadcast(type, data);
+  }
+
   void _callNextNumber() {
     final num = _deck[_drawIndex++];
-    widget.onlineService?.broadcast('number', {'value': num});
+    _broadcast('number', {'value': num});
     _handleIncomingNumber(num);
   }
 
@@ -176,7 +220,14 @@ class _GameScreenState extends State<GameScreen> {
       setState(() {});
     }
 
-    _processBotsForNumber(num);
+    if (_isOnlineHost) _processBotsForNumber(num);
+    if (_calledNumbers.length == 90) {
+      _endTimer = Timer(const Duration(seconds: 7), () {
+        if (mounted && !_gameOver) {
+          _finishGame(winnerName: '', iWonFullHouse: false);
+        }
+      });
+    }
   }
 
   void _processBotsForNumber(int num) {
@@ -189,11 +240,22 @@ class _GameScreenState extends State<GameScreen> {
       final delayMs = 700 + _rng.nextInt(1500);
       Future.delayed(Duration(milliseconds: delayMs), () {
         if (!mounted || _gameOver) return;
-        if (_rng.nextDouble() > bot.focusSkill) return; // occasional human miss
+        if (_calledNumbers.length < 90 && _rng.nextDouble() > bot.focusSkill) {
+          return;
+        }
 
         setState(() {
           for (final card in bot.cards) {
             card.markNumber(num);
+            // Recover a missed call occasionally, never an uncalled number.
+            if (_rng.nextDouble() < .35) {
+              for (final past in _calledNumbers.reversed) {
+                if (!card.markedNumbers.contains(past) &&
+                    card.markNumber(past)) {
+                  break;
+                }
+              }
+            }
           }
         });
 
@@ -203,6 +265,7 @@ class _GameScreenState extends State<GameScreen> {
             if (!mounted || _gameOver || _lineClaimed) return;
             _lineClaimed = true;
             _lineWinnerName = bot.name;
+            _broadcast('claim_line', {'name': bot.name});
             _pushEmote(
               senderName: bot.name,
               emoji: '🔥',
@@ -215,6 +278,7 @@ class _GameScreenState extends State<GameScreen> {
         if (bot.hasFullHouse && !_gameOver) {
           Future.delayed(Duration(milliseconds: bot.claimDelayMs), () {
             if (!mounted || _gameOver) return;
+            _broadcast('claim_daberna', {'name': bot.name});
             _finishGame(winnerName: bot.name, iWonFullHouse: false);
           });
         } else if (_rng.nextDouble() < 0.09) {
@@ -264,7 +328,8 @@ class _GameScreenState extends State<GameScreen> {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('هنوز هیچ خطت کامل نشده! اول همه ۵ عدد یک ردیف رو پر کن.'),
+          content:
+              Text('هنوز هیچ خطت کامل نشده! اول همه ۵ عدد یک ردیف رو پر کن.'),
           duration: Duration(milliseconds: 1200),
         ),
       );
@@ -275,10 +340,9 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _lineClaimed = true;
       _lineWinnerName = _profile.name;
-      _coinsWonThisRound += widget.room.linePrize;
-      _xpEarnedThisRound += 40;
+      _wonLine = true;
     });
-    widget.onlineService?.broadcast('claim_line', {
+    _broadcast('claim_line', {
       'name': _profile.name,
       'avatar': _profile.avatarEmoji,
     });
@@ -291,7 +355,10 @@ class _GameScreenState extends State<GameScreen> {
       SnackBar(
         backgroundColor: AppTheme.emerald,
         content: Text(
-          'آفرین! جایزه خط اول (+${widget.room.linePrize} سکه) مال تو شد! 🎉',
+          widget.room.practice
+              ? 'خط اول رو گرفتی!'
+              : fa(
+                  'خط اول مال تو شد! ${widget.room.linePrize} سکه در پایان دست'),
         ),
       ),
     );
@@ -304,7 +371,8 @@ class _GameScreenState extends State<GameScreen> {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('هنوز دبرنا نشدی! باید هر ۱۵ عدد یک کارتت کامل پر بشه.'),
+          content:
+              Text('هنوز دبرنا نشدی! باید هر ۱۵ عدد یک کارتت کامل پر بشه.'),
           duration: Duration(milliseconds: 1300),
         ),
       );
@@ -312,17 +380,16 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     HapticFeedback.heavyImpact();
-    widget.onlineService?.broadcast('claim_daberna', {
+    _broadcast('claim_daberna', {
       'name': _profile.name,
       'avatar': _profile.avatarEmoji,
     });
-    _coinsWonThisRound += widget.room.fullHousePrize;
-    _xpEarnedThisRound += 100;
+
     _finishGame(winnerName: _profile.name, iWonFullHouse: true);
   }
 
   void _useLuckyDaub() {
-    if (_gameOver) return;
+    if (_usedLucky || _gameOver) return;
     if (_profile.gems < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('برای مهره شانسی ۲ الماس لازمه 💎')),
@@ -338,22 +405,26 @@ class _GameScreenState extends State<GameScreen> {
 
     setState(() {
       _profile = _profile.copyWith(gems: _profile.gems - 2);
+      _usedLucky = true;
+      _selectedCardIndex = _myCards.indexOf(bestCard.first);
       bestCard.first.markNumber(target);
     });
+    _store(_profile);
     HapticFeedback.heavyImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppTheme.gold,
         content: Text(
           '✨ مهره شانسی عدد $target رو برات پر کرد!',
-          style: const TextStyle(color: AppTheme.bgDark, fontWeight: FontWeight.w800),
+          style: const TextStyle(
+              color: AppTheme.bgDark, fontWeight: FontWeight.w800),
         ),
       ),
     );
   }
 
   void _toggleAutoDaub() {
-    if (_autoDaub) return;
+    if (_autoDaub || _gameOver) return;
     if (_profile.gems < 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('برای خط‌زن خودکار ۱ الماس لازمه 💎')),
@@ -369,6 +440,7 @@ class _GameScreenState extends State<GameScreen> {
         }
       }
     });
+    _store(_profile);
   }
 
   void _pushEmote({
@@ -398,7 +470,7 @@ class _GameScreenState extends State<GameScreen> {
 
   void _sendEmote(String emoji) {
     HapticFeedback.selectionClick();
-    widget.onlineService?.broadcast('emote', {
+    _broadcast('emote', {
       'name': _profile.name,
       'emoji': emoji,
     });
@@ -487,80 +559,139 @@ class _GameScreenState extends State<GameScreen> {
     return count;
   }
 
-  void _finishGame({required String winnerName, required bool iWonFullHouse}) {
+  Future<void> _leave() async {
+    if (_gameOver || _leaving) return;
+    _leaving = true;
+    final quit = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('از میز خارج می‌شی؟'),
+                content: Text(widget.room.practice
+                    ? 'با خروج، پاداش تمرین نمی‌گیری.'
+                    : 'هزینه کارت برنمی‌گردد و جایزه و امتیاز این دست ثبت نمی‌شود.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('خروج')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('ادامه بازی'))
+                ]));
+    _leaving = false;
+    if (!mounted || _gameOver || quit != true) return;
     _gameOver = true;
     _callTimer?.cancel();
+    await _saveBeforeExit();
+    if (mounted) Navigator.pop(context, _profile);
+  }
 
-    final updatedProfile = _profile.copyWith(
-      coins: _profile.coins + _coinsWonThisRound,
-      xp: _profile.xp + _xpEarnedThisRound,
-      wins: _profile.wins + (iWonFullHouse ? 1 : 0),
-      gamesPlayed: _profile.gamesPlayed + 1,
-      weeklyScore: _profile.weeklyScore + (iWonFullHouse ? 150 : 30),
-    );
-    _profile = updatedProfile;
+  Future<void> _saveBeforeExit() async {
+    while (mounted) {
+      try {
+        await _store(_profile);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        final retry = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) =>
+                AlertDialog(title: const Text('نتیجه ذخیره نشد'), actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('ادامه بدون ذخیره')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('تلاش دوباره'))
+                ]));
+        if (retry != true) return;
+      }
+    }
+  }
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppTheme.surfaceDark,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(
-          iWonFullHouse ? '🏆 دبرناااا! برنده شدی!' : 'پایان بازی',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: iWonFullHouse ? AppTheme.gold : AppTheme.textPrimary,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              iWonFullHouse
-                  ? 'کارتت کامل شد و کل جایزه اتاق رو بردی!'
-                  : '$winnerName زودتر دبرنا شد! دست بعدی مال توئه 💪',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.bgDark,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                children: [
-                  Text('سکه برنده شده: +$_coinsWonThisRound 🪙',
-                      style: const TextStyle(
-                          color: AppTheme.gold, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  Text('تجربه (XP): +$_xpEarnedThisRound ⭐',
-                      style: const TextStyle(fontSize: 13)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Center(
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                Navigator.pop(context, updatedProfile);
-              },
-              child: const Text('بازگشت به لابی'),
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _finishGame(
+      {required String winnerName, required bool iWonFullHouse}) async {
+    if (_gameOver) return;
+    _gameOver = true;
+    _callTimer?.cancel();
+    _endTimer?.cancel();
+    _hostWatch?.cancel();
+    final route = ModalRoute.of(context);
+    if (route != null) Navigator.popUntil(context, (r) => r == route);
+    ScaffoldMessenger.of(context).clearSnackBars();
+    final now = DateTime.now();
+    final before = Progression.refresh(_profile, now);
+    final after = Progression.finish(before, widget.room,
+        line: _wonLine, won: iWonFullHouse, now: now);
+    final league = League.at(after.weeklyScore);
+    setState(() => _profile = after);
+    await _saveBeforeExit();
+    if (!mounted) return;
+    await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+                scrollable: true,
+                title: Text(iWonFullHouse ? 'دبرنا! بردی' : 'پایان دست',
+                    textAlign: TextAlign.center, style: heading),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TweenAnimationBuilder<double>(
+                      tween: Tween(begin: .35, end: 1),
+                      duration: const Duration(milliseconds: 600),
+                      curve: Curves.easeOutBack,
+                      builder: (_, v, child) =>
+                          Transform.scale(scale: v, child: child),
+                      child: Medallion(
+                          iWonFullHouse
+                              ? Icons.emoji_events
+                              : Icons.flag_rounded,
+                          widget.room.accentColor,
+                          size: 76)),
+                  const SizedBox(height: 12),
+                  Text(
+                      winnerName.isEmpty
+                          ? 'هر ۹۰ مهره خوانده شد. کسی دبرنا نزد.'
+                          : 'برنده دبرنا • $winnerName',
+                      textAlign: TextAlign.center),
+                  if (_lineClaimed)
+                    Text('خط اول • $_lineWinnerName', style: muted),
+                  const Divider(height: 24),
+                  Text('${fa(after.coins - before.coins)} سکه جایزه',
+                      style: gold),
+                  if (!widget.room.practice) ...[
+                    Text(fa(
+                        '${after.xp - before.xp} تجربه • ${after.weeklyScore - before.weeklyScore} امتیاز لیگ')),
+                    if (after.level > before.level)
+                      Text(fa('سطح ${after.level} • ۳۵ سکه و ۱ الماس در جایزه'),
+                          style: gold),
+                    if (league != League.at(before.weeklyScore))
+                      Text('صعود به لیگ ${league.title}!', style: gold),
+                    Meter(after.levelProgress),
+                    if (Progression.quests(after)
+                        .asMap()
+                        .keys
+                        .any((i) => Progression.canTakeQuest(after, i)))
+                      const Text('جایزه مأموریت در بخش جایزه‌ها آماده است.',
+                          style: muted)
+                  ],
+                  Text(fa('موجودی ${after.coins} سکه'), style: muted),
+                ]),
+                actions: [
+                  Center(
+                      child: ElevatedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('بازگشت به لابی')))
+                ])));
+    if (mounted) Navigator.pop(context, after);
   }
 
   @override
   void dispose() {
     _callTimer?.cancel();
+    _endTimer?.cancel();
+    _hostWatch?.cancel();
     _onlineSub?.cancel();
     widget.onlineService?.dispose();
     super.dispose();
@@ -575,14 +706,14 @@ class _GameScreenState extends State<GameScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        Navigator.pop(context, _profile);
+        _leave();
       },
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.room.title),
           leading: IconButton(
             icon: const Icon(Icons.close_rounded),
-            onPressed: () => Navigator.pop(context, _profile),
+            onPressed: _leave,
           ),
           actions: [
             IconButton(
@@ -591,9 +722,10 @@ class _GameScreenState extends State<GameScreen> {
               icon: Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppTheme.gold.withOpacity(0.18),
+                  color: AppTheme.gold.withValues(alpha: 0.18),
                   shape: BoxShape.circle,
-                  border: Border.all(color: AppTheme.gold.withOpacity(0.6)),
+                  border:
+                      Border.all(color: AppTheme.gold.withValues(alpha: 0.6)),
                 ),
                 child: const Icon(
                   Icons.emoji_emotions_rounded,
@@ -605,48 +737,138 @@ class _GameScreenState extends State<GameScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Center(
-                child: Text(
-                  '💎 ${_profile.gems}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.diamond,
+                      color: AppTheme.turquoise, size: 18),
+                  Text(fa(_profile.gems),
+                      style: const TextStyle(fontWeight: FontWeight.w800))
+                ]),
               ),
             ),
           ],
         ),
-        body: Column(
-          children: [
-            _buildCallerHeader(currentNum, history),
-            _buildOpponentsStrip(),
-            if (_activeEmotes.isNotEmpty) _buildEmotePopupStrip(),
+        body: SafeArea(child: LayoutBuilder(builder: (_, constraints) {
+          final compact = constraints.maxHeight < 640;
+          final roomForBoard = constraints.maxHeight >= 735 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 16;
+          return Column(children: [
+            InkWell(
+                onTap: roomForBoard
+                    ? null
+                    : () => setState(() => _showNumbers = !_showNumbers),
+                child: _buildCallerHeader(currentNum, history, roomForBoard)),
+            if (currentNum != null && _calledNumbers.length < 90)
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 6),
+                  child: TweenAnimationBuilder<double>(
+                      key: ValueKey('timer$currentNum'),
+                      duration: Duration(milliseconds: widget.room.callMs),
+                      tween: Tween(begin: 1, end: 0),
+                      builder: (_, v, __) => LinearProgressIndicator(
+                          value: v,
+                          backgroundColor: AppTheme.surfaceDark,
+                          color: AppTheme.goldLight,
+                          minHeight: 3,
+                          borderRadius: BorderRadius.circular(4)))),
+            AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: _activeEmotes.isNotEmpty
+                    ? _buildEmotePopupStrip()
+                    : _buildOpponentsStrip()),
+            if (roomForBoard) _numberBoard(),
             Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: _buildDabernaCardWidget(
-                      _myCards[_selectedCardIndex],
-                      key: ValueKey(_myCards[_selectedCardIndex].id),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+                child: Center(
+                    child: SingleChildScrollView(
+                        child: !roomForBoard && _showNumbers
+                            ? InkWell(
+                                onTap: () =>
+                                    setState(() => _showNumbers = false),
+                                child: Column(children: [
+                                  _numberBoard(),
+                                  const Text('بازگشت به کارت', style: gold)
+                                ]))
+                            : GestureDetector(
+                                onHorizontalDragEnd: (details) {
+                                  final speed = details.primaryVelocity ?? 0;
+                                  if (speed.abs() < 120 ||
+                                      _myCards.length == 1) {
+                                    return;
+                                  }
+                                  setState(() => _selectedCardIndex =
+                                      (_selectedCardIndex +
+                                              (speed > 0 ? 1 : -1)) %
+                                          _myCards.length);
+                                },
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 3),
+                                    child: AnimatedSwitcher(
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        child: _buildDabernaCardWidget(
+                                            _myCards[_selectedCardIndex],
+                                            key: ValueKey(
+                                                _myCards[_selectedCardIndex]
+                                                    .id),
+                                            compact: compact))))))),
             _buildBottomActionPanel(),
-          ],
-        ),
+          ]);
+        })),
       ),
     );
   }
 
-  Widget _buildCallerHeader(int? currentNum, List<int> history) {
+  Widget _numberBoard() {
+    final called = _calledNumbers.toSet();
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+        child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(
+                    6,
+                    (r) => Row(
+                            children: List.generate(15, (c) {
+                          final n = r * 15 + c + 1;
+                          final hit = called.contains(n);
+                          final latest = hit && _calledNumbers.first == n;
+                          return Expanded(
+                              child: Container(
+                                  height: 22,
+                                  margin: const EdgeInsets.all(1),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(5),
+                                      color: latest
+                                          ? AppTheme.goldLight
+                                          : hit
+                                              ? const Color(0xFF174E57)
+                                              : AppTheme.surfaceDark),
+                                  child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(fa(n),
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12,
+                                              color: latest
+                                                  ? AppTheme.bgDark
+                                                  : hit
+                                                      ? const Color(0xFF93FFEB)
+                                                      : AppTheme
+                                                          .textSecondary)))));
+                        }))))));
+  }
+
+  Widget _buildCallerHeader(
+      int? currentNum, List<int> history, bool roomForBoard) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppTheme.surfaceDark,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.gold.withOpacity(0.4)),
+        border: Border.all(color: AppTheme.gold.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
@@ -666,7 +888,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
               child: Text(
-                currentNum != null ? '$currentNum' : '--',
+                currentNum != null ? fa(currentNum) : '--',
                 style: const TextStyle(
                   color: AppTheme.bgDark,
                   fontSize: 24,
@@ -683,43 +905,53 @@ class _GameScreenState extends State<GameScreen> {
                 Text(
                   _lineClaimed
                       ? 'خط اول: $_lineWinnerName ✓'
-                      : 'جایزه خط اول: ${widget.room.linePrize} 🪙',
+                      : widget.room.practice
+                          ? 'تمرین خط اول'
+                          : fa('خط اول • ${widget.room.linePrize} سکه'),
                   style: TextStyle(
                     fontSize: 12,
-                    color: _lineClaimed ? AppTheme.turquoise : AppTheme.goldLight,
+                    color:
+                        _lineClaimed ? AppTheme.turquoise : AppTheme.goldLight,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  children: history.map((n) {
-                    return Container(
-                      margin: const EdgeInsets.only(left: 6),
-                      width: 30,
-                      height: 30,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppTheme.bgDark,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: Text(
-                        '$n',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+                FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: history.map((n) {
+                        return Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          width: 30,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppTheme.bgDark,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Text(
+                            fa(n),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    )),
               ],
             ),
           ),
-          Text(
-            '${_calledNumbers.length}/90',
-            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-          ),
+          Column(children: [
+            if (!roomForBoard)
+              Icon(_showNumbers ? Icons.style_rounded : Icons.grid_view_rounded,
+                  size: 18,
+                  color: AppTheme.turquoise,
+                  semanticLabel: 'جدول اعداد'),
+            Text(fa('${_calledNumbers.length}/90'),
+                style: muted, textDirection: TextDirection.ltr)
+          ]),
         ],
       ),
     );
@@ -749,15 +981,18 @@ class _GameScreenState extends State<GameScreen> {
                 Text(bot.name, style: const TextStyle(fontSize: 11)),
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: bot.bestRemaining <= 3
-                        ? AppTheme.coral.withOpacity(0.3)
+                        ? AppTheme.coral.withValues(alpha: 0.3)
                         : AppTheme.bgDark,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${bot.bestRemaining} مونده',
+                    bot.isRealPlayer
+                        ? 'آنلاین'
+                        : fa('ربات • ${bot.bestRemaining} مونده'),
                     style: TextStyle(
                       fontSize: 10,
                       color: bot.bestRemaining <= 3
@@ -775,69 +1010,32 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildEmotePopupStrip() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-      height: 76,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: _activeEmotes.map((emote) {
-          return Container(
-            width: 96,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            decoration: BoxDecoration(
-              color: emote.isMe
-                  ? AppTheme.gold.withOpacity(0.18)
-                  : AppTheme.surfaceDark,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: emote.isMe ? AppTheme.gold : AppTheme.turquoise.withOpacity(0.6),
-                width: 1.5,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  emote.emoji,
-                  style: const TextStyle(fontSize: 30),
-                ),
-                const SizedBox(height: 2),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  decoration: const BoxDecoration(
-                    color: AppTheme.bgDark,
-                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
-                  ),
-                  child: Text(
-                    emote.senderName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
+  Widget _buildEmotePopupStrip() => SizedBox(
+      height: 44,
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        for (final e in _activeEmotes)
+          Flexible(
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text('${e.emoji}  ${e.senderName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color:
+                              e.isMe ? AppTheme.goldLight : AppTheme.turquoise,
+                          fontWeight: FontWeight.w700))))
+      ]));
 
-  Widget _buildDabernaCardWidget(DabernaCard card, {Key? key}) {
+  Widget _buildDabernaCardWidget(DabernaCard card,
+      {Key? key, required bool compact}) {
     return Container(
       key: key,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTheme.cardSurface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.turquoise.withOpacity(0.55), width: 1.5),
+        border: Border.all(
+            color: AppTheme.turquoise.withValues(alpha: 0.55), width: 1.5),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -846,7 +1044,7 @@ class _GameScreenState extends State<GameScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'کارت شماره ${card.id}',
+                fa('کارت شماره ${card.id}'),
                 style: const TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 14,
@@ -854,7 +1052,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
               Text(
-                '${card.remainingCount} عدد تا دبرنا',
+                fa('${card.remainingCount} عدد تا دبرنا'),
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppTheme.textSecondary,
@@ -880,16 +1078,16 @@ class _GameScreenState extends State<GameScreen> {
                         onTap: val != null ? () => _onCellTap(card, val) : null,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          height: 50,
-                          margin: const EdgeInsets.all(2.5),
+                          height: compact ? 34 : 50,
+                          margin: const EdgeInsets.all(1.5),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: val == null
-                                ? AppTheme.bgDark.withOpacity(0.45)
+                                ? AppTheme.bgDark.withValues(alpha: 0.45)
                                 : isMarked
                                     ? AppTheme.turquoise
                                     : isCalled
-                                        ? AppTheme.gold.withOpacity(0.28)
+                                        ? AppTheme.gold.withValues(alpha: 0.28)
                                         : AppTheme.bgDark,
                             borderRadius: BorderRadius.circular(9),
                             border: Border.all(
@@ -904,7 +1102,7 @@ class _GameScreenState extends State<GameScreen> {
                           child: val == null
                               ? null
                               : Text(
-                                  '$val',
+                                  fa(val),
                                   style: TextStyle(
                                     fontWeight: FontWeight.w900,
                                     fontSize: 15,
@@ -944,14 +1142,14 @@ class _GameScreenState extends State<GameScreen> {
                 child: ElevatedButton.icon(
                   onPressed: _lineClaimed ? null : _onClaimLinePressed,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _iHaveLineReady
-                        ? AppTheme.gold
-                        : AppTheme.bgDark,
+                    backgroundColor:
+                        _iHaveLineReady ? AppTheme.gold : AppTheme.bgDark,
                     foregroundColor: _iHaveLineReady
                         ? AppTheme.bgDark
                         : AppTheme.textSecondary,
                     side: BorderSide(
-                      color: _iHaveLineReady ? AppTheme.goldLight : Colors.white24,
+                      color:
+                          _iHaveLineReady ? AppTheme.goldLight : Colors.white24,
                       width: _iHaveLineReady ? 2 : 1,
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 11),
@@ -978,17 +1176,19 @@ class _GameScreenState extends State<GameScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _iHaveDabernaReady
                         ? AppTheme.emerald
-                        : AppTheme.coral.withOpacity(0.85),
+                        : AppTheme.coral.withValues(alpha: 0.85),
                     foregroundColor: Colors.white,
                     side: BorderSide(
-                      color: _iHaveDabernaReady ? AppTheme.goldLight : Colors.white24,
+                      color: _iHaveDabernaReady
+                          ? AppTheme.goldLight
+                          : Colors.white24,
                       width: _iHaveDabernaReady ? 2.5 : 1,
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
                   icon: const Icon(Icons.emoji_events_rounded, size: 20),
                   label: Text(
-                    _iHaveDabernaReady ? 'بزن دبرناااا! 🎉' : 'دبرنا! 🏆',
+                    _iHaveDabernaReady ? 'بزن دبرنا!' : 'دبرنا!',
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w900,
@@ -1003,10 +1203,11 @@ class _GameScreenState extends State<GameScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
                   onPressed: _autoDaub ? null : _toggleAutoDaub,
                   icon: const Icon(Icons.bolt_rounded, size: 18),
                   label: Text(
-                    _autoDaub ? 'خط‌زن خودکار فعاله ✓' : 'خط‌زن خودکار (۱ 💎)',
+                    _autoDaub ? 'خودکار فعال' : 'خودکار • ۱ الماس',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -1014,10 +1215,11 @@ class _GameScreenState extends State<GameScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: _useLuckyDaub,
+                  style: ElevatedButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: _usedLucky ? null : _useLuckyDaub,
                   icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                  label: const Text(
-                    'مهره شانسی (۲ 💎)',
+                  label: Text(
+                    _usedLucky ? 'استفاده شد' : 'شانسی • ۲ الماس',
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
@@ -1051,14 +1253,14 @@ class _GameScreenState extends State<GameScreen> {
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              margin: const EdgeInsets.symmetric(horizontal: 4),
+              margin: const EdgeInsets.symmetric(horizontal: 2),
               padding: EdgeInsets.symmetric(
-                vertical: isSelected ? 10 : 8,
-                horizontal: 8,
+                vertical: 8,
+                horizontal: 2,
               ),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? AppTheme.gold.withOpacity(0.22)
+                    ? AppTheme.gold.withValues(alpha: 0.22)
                     : AppTheme.bgDark,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
@@ -1073,16 +1275,19 @@ class _GameScreenState extends State<GameScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    'کارت ${i + 1}',
-                    style: TextStyle(
-                      fontSize: isSelected ? 13 : 12,
-                      fontWeight: FontWeight.w800,
-                      color: isSelected
-                          ? AppTheme.goldLight
-                          : AppTheme.textSecondary,
-                    ),
-                  ),
+                  Flexible(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            fa('کارت ${i + 1}'),
+                            style: TextStyle(
+                              fontSize: isSelected ? 13 : 12,
+                              fontWeight: FontWeight.w800,
+                              color: isSelected
+                                  ? AppTheme.goldLight
+                                  : AppTheme.textSecondary,
+                            ),
+                          ))),
                   if (pendingHits > 0) ...[
                     const SizedBox(width: 6),
                     Container(

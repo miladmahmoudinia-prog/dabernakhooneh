@@ -8,8 +8,10 @@ class BotPlayer {
   final String avatar;
   final int level;
   final List<DabernaCard> cards;
+
   /// Slight chance a bot misses/delays a number so it feels genuinely human
   final double focusSkill;
+
   /// Human-like reaction time (ms) before pressing Line / Daberna button
   final int claimDelayMs;
   final bool isRealPlayer;
@@ -54,13 +56,62 @@ class BotEngine {
   static final List<String> _recentNames = [];
 
   static const List<String> _firstNames = [
-    'سارا', 'امیر', 'مهسا', 'رضا', 'نیما', 'پریناز', 'کاوه', 'نازنین',
-    'پویا', 'آیدا', 'سهیل', 'مریم', 'آرش', 'شبنم', 'فرهاد', 'الناز',
-    'علی', 'زهرا', 'حسین', 'فاطمه', 'مهدی', 'نگار', 'سینا', 'هستی',
-    'پدرام', 'شقایق', 'امیرحسین', 'یاسمن', 'بهنام', 'ملیکا', 'سعید', 'دنیا',
-    'حمید', 'ستاره', 'احسان', 'آرزو', 'رامین', 'غزل', 'میلاد', 'تارا',
-    'کیان', 'رها', 'سامان', 'باران', 'ماهان', 'سوگند', 'شایان', 'پریسا',
-    'عرفان', 'نرگس', 'پارسا', 'سحر', 'مرتضی', 'لیلا', 'یاسر', 'مینا',
+    'سارا',
+    'امیر',
+    'مهسا',
+    'رضا',
+    'نیما',
+    'پریناز',
+    'کاوه',
+    'نازنین',
+    'پویا',
+    'آیدا',
+    'سهیل',
+    'مریم',
+    'آرش',
+    'شبنم',
+    'فرهاد',
+    'الناز',
+    'علی',
+    'زهرا',
+    'حسین',
+    'فاطمه',
+    'مهدی',
+    'نگار',
+    'سینا',
+    'هستی',
+    'پدرام',
+    'شقایق',
+    'امیرحسین',
+    'یاسمن',
+    'بهنام',
+    'ملیکا',
+    'سعید',
+    'دنیا',
+    'حمید',
+    'ستاره',
+    'احسان',
+    'آرزو',
+    'رامین',
+    'غزل',
+    'میلاد',
+    'تارا',
+    'کیان',
+    'رها',
+    'سامان',
+    'باران',
+    'ماهان',
+    'سوگند',
+    'شایان',
+    'پریسا',
+    'عرفان',
+    'نرگس',
+    'پارسا',
+    'سحر',
+    'مرتضی',
+    'لیلا',
+    'یاسر',
+    'مینا',
   ];
 
   static const List<String> _suffixes = [
@@ -72,9 +123,30 @@ class BotEngine {
   ];
 
   static const List<String> _avatars = [
-    '👩🏻', '🧔🏻', '🧕🏻', '🧑🏻‍💻', '😎', '🌸', '🦁', '✨',
-    '🎮', '🦋', '👑', '🌷', '⚡', '🌙', '🎩', '💫',
-    '🦊', '🐼', '🔥', '🎯', '🍀', '🌟', '🎵', '💎',
+    '👩🏻',
+    '🧔🏻',
+    '🧕🏻',
+    '🧑🏻‍💻',
+    '😎',
+    '🌸',
+    '🦁',
+    '✨',
+    '🎮',
+    '🦋',
+    '👑',
+    '🌷',
+    '⚡',
+    '🌙',
+    '🎩',
+    '💫',
+    '🦊',
+    '🐼',
+    '🔥',
+    '🎯',
+    '🍀',
+    '🌟',
+    '🎵',
+    '💎',
   ];
 
   static const List<String> emoteOptions = [
@@ -140,7 +212,8 @@ class BotEngine {
       final first = _firstNames[_rng.nextInt(_firstNames.length)];
       final suffix = _suffixes[_rng.nextInt(_suffixes.length)];
       final candidate = '$first$suffix';
-      if (!usedInRoom.contains(candidate) && !_recentNames.contains(candidate)) {
+      if (!usedInRoom.contains(candidate) &&
+          !_recentNames.contains(candidate)) {
         _recentNames.add(candidate);
         if (_recentNames.length > 45) {
           _recentNames.removeAt(0);
@@ -149,7 +222,8 @@ class BotEngine {
         return candidate;
       }
     }
-    final fallback = '${_firstNames[_rng.nextInt(_firstNames.length)]}_${10 + _rng.nextInt(89)}';
+    final fallback =
+        '${_firstNames[_rng.nextInt(_firstNames.length)]}_${10 + _rng.nextInt(89)}';
     usedInRoom.add(fallback);
     return fallback;
   }
@@ -157,6 +231,7 @@ class BotEngine {
   static List<BotPlayer> generateRoomBots({
     required int count,
     int maxCardsPerBot = 2,
+    int difficulty = 1,
     Set<String>? excludeNames,
   }) {
     final used = <String>{...?excludeNames};
@@ -168,10 +243,10 @@ class BotEngine {
         id: 'bot_${DateTime.now().microsecondsSinceEpoch}_$i',
         name: name,
         avatar: avatar,
-        level: 2 + _rng.nextInt(24),
+        level: 1 + difficulty * 3 + _rng.nextInt(6),
         cards: CardGenerator.generateMultiple(cardCount),
-        focusSkill: 0.80 + _rng.nextDouble() * 0.15,
-        claimDelayMs: 900 + _rng.nextInt(1400),
+        focusSkill: 0.78 + difficulty * 0.05 + _rng.nextDouble() * 0.06,
+        claimDelayMs: 1750 - difficulty * 350 + _rng.nextInt(850),
       );
     });
   }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/player_profile.dart';
 
@@ -16,6 +17,12 @@ class StorageService {
 
   static Future<PlayerProfile> loadProfile() async {
     final prefs = await SharedPreferences.getInstance();
+    final snapshot = prefs.getString('profile_v2');
+    if (snapshot != null) {
+      return PlayerProfile.fromJson(
+          jsonDecode(snapshot) as Map<String, dynamic>);
+    }
+    // One-time import of 1.1 balances, frames and statistics.
     final initial = PlayerProfile.initial();
     return PlayerProfile(
       name: prefs.getString(_kName) ?? initial.name,
@@ -35,16 +42,10 @@ class StorageService {
 
   static Future<void> saveProfile(PlayerProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kName, profile.name);
-    await prefs.setInt(_kCoins, profile.coins);
-    await prefs.setInt(_kGems, profile.gems);
-    await prefs.setInt(_kXp, profile.xp);
-    await prefs.setInt(_kWins, profile.wins);
-    await prefs.setInt(_kGames, profile.gamesPlayed);
-    await prefs.setInt(_kWeekly, profile.weeklyScore);
-    await prefs.setString(_kAvatar, profile.avatarEmoji);
-    await prefs.setString(_kActiveFrame, profile.activeFrame);
-    await prefs.setStringList(_kUnlockedFrames, profile.unlockedFrames);
-    await prefs.setString(_kLastDaily, profile.lastDailyClaim);
+    // A receipt and its balance must be committed in the same record.
+    if (!await prefs.setString('profile_v2', jsonEncode(profile.toJson()))) {
+      await prefs.reload();
+      throw StateError('Profile write failed');
+    }
   }
 }
