@@ -7,7 +7,13 @@ allprojects {
 }
 
 rootProject.buildDir = "../build"
-subprojects {
+subprojects { project ->
+    // Poolakey defaults to API 34. Use the same platform as the Flutter app.
+    if (project.name == 'flutter_poolakey') {
+        project.plugins.withId('com.android.library') {
+            project.androidComponents.finalizeDsl { dsl -> dsl.compileSdk = 35 }
+        }
+    }
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
 subprojects {
