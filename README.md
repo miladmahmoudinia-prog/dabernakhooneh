@@ -27,6 +27,7 @@
 flutter pub get
 flutter analyze
 flutter test
+flutter test --dart-define=BAZAAR_PUBLIC_KEY=isolated-test-key test/payment_sandbox.dart
 flutter build apk --release
 ```
 

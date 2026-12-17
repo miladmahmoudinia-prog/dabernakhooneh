@@ -35,6 +35,9 @@ jobs:
       - name: Test rules, wallet and game flow
         run: flutter test --no-pub
 
+      - name: Exercise Bazaar RPCs with a mock platform channel
+        run: flutter test --no-pub --dart-define=BAZAAR_PUBLIC_KEY=isolated-test-key test/payment_sandbox.dart
+
       - name: Build Release APK
         env:
           BAZAAR_PUBLIC_KEY: ${{ secrets.BAZAAR_PUBLIC_KEY }}
