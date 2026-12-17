@@ -80,7 +80,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('بازگشت به لابی'), findsOneWidget);
     await tap(t, 'بازگشت به لابی');
-    expect(find.text('انتخاب میز'), findsOneWidget);
+    expect(find.text('مرحله ۲ از ۶'), findsOneWidget);
     final saved = await StorageService.loadProfile();
     expect(
         [saved.weeklyScore, saved.gamesPlayed, saved.dailyGames], [20, 1, 1]);
@@ -105,5 +105,33 @@ void main() {
     await t.pumpAndSettle();
     expect(writes.single.weeklyScore, 60);
     expect(find.textContaining('هر ۹۰ مهره'), findsOneWidget);
+  });
+  testWidgets(
+      'small phone stage map, locked table and swipe keep the current table',
+      (t) async {
+    await start(t);
+    await tap(t, 'مرحله ۱ از ۶');
+    expect(find.text('مسیر حیاط انار'), findsOneWidget);
+    await tap(t, 'بازگشت به میز');
+    await t.tap(find.byTooltip('میز بعدی'));
+    await t.pumpAndSettle();
+    expect(find.text('باز شدن در سطح ۳'), findsOneWidget);
+    await tap(t, 'پاتوق');
+    expect(find.textContaining('با بازی در میزهای قبلی'), findsOneWidget);
+    expect((await StorageService.loadProfile()).coins, 500);
+    await t.fling(find.byType(PageView), const Offset(260, 0), 1200);
+    await t.pumpAndSettle();
+    expect(find.text('شاه‌نشین'), findsOneWidget);
+    await tap(t, 'لیگ');
+    await tap(t, 'خانه');
+    expect(find.text('شاه‌نشین'), findsOneWidget);
+    await t.tap(find.byTooltip('میز قبلی'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('میز قبلی'));
+    await t.pumpAndSettle();
+    await tap(t, 'دورهمی');
+    await tap(t, '۴ کارت');
+    expect(find.text('شروع با ۲۰۰ سکه'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

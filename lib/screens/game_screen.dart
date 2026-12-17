@@ -1,3 +1,5 @@
+import '../engine/journey.dart';
+import '../theme/scenery.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -622,7 +624,10 @@ class _GameScreenState extends State<GameScreen> {
     final now = DateTime.now();
     final before = Progression.refresh(_profile, now);
     final after = Progression.finish(before, widget.room,
-        line: _wonLine, won: iWonFullHouse, now: now);
+        line: _wonLine, won: iWonFullHouse, now: now, cards: _myCards);
+    final oldPath = Journey(before, widget.room),
+        path = Journey(after, widget.room);
+    final completed = oldPath.cleared < path.cleared;
     final league = League.at(after.weeklyScore);
     setState(() => _profile = after);
     await _saveBeforeExit();
@@ -643,12 +648,13 @@ class _GameScreenState extends State<GameScreen> {
                       curve: Curves.easeOutBack,
                       builder: (_, v, child) =>
                           Transform.scale(scale: v, child: child),
-                      child: Medallion(
-                          iWonFullHouse
-                              ? Icons.emoji_events
-                              : Icons.flag_rounded,
-                          widget.room.accentColor,
-                          size: 76)),
+                      child: completed
+                          ? const Treasure('chest', 88)
+                          : iWonFullHouse
+                              ? const Treasure('cup', 88)
+                              : Medallion(
+                                  Icons.flag_rounded, widget.room.accentColor,
+                                  size: 64)),
                   const SizedBox(height: 12),
                   Text(
                       winnerName.isEmpty
@@ -658,8 +664,11 @@ class _GameScreenState extends State<GameScreen> {
                   if (_lineClaimed)
                     Text('خط اول • $_lineWinnerName', style: muted),
                   const Divider(height: 24),
-                  Text('${fa(after.coins - before.coins)} سکه جایزه',
-                      style: gold),
+                  if (after.coins > before.coins || after.gems > before.gems)
+                    Text(
+                        'مجموع جایزه • ${loot(after.coins - before.coins, after.gems - before.gems)}',
+                        style: gold,
+                        textAlign: TextAlign.center),
                   if (!widget.room.practice) ...[
                     Text(fa(
                         '${after.xp - before.xp} تجربه • ${after.weeklyScore - before.weeklyScore} امتیاز لیگ')),
@@ -669,6 +678,20 @@ class _GameScreenState extends State<GameScreen> {
                     if (league != League.at(before.weeklyScore))
                       Text('صعود به لیگ ${league.title}!', style: gold),
                     Meter(after.levelProgress),
+                    if (completed)
+                      Text(
+                          path.active == null
+                              ? 'صندوق ${widget.room.location} باز شد!'
+                              : fa('مرحله ${path.cleared} تمام شد!'),
+                          style: gold),
+                    if (path.active case final step?) ...[
+                      Text(
+                          fa('مرحله ${path.cleared + 1} • ${step.description}'),
+                          textAlign: TextAlign.center),
+                      Text(fa('${path.count} از ${step.target}'), style: muted),
+                      Meter(path.count / step.target,
+                          color: AppTheme.goldLight),
+                    ],
                     if (Progression.quests(after)
                         .asMap()
                         .keys
@@ -708,113 +731,116 @@ class _GameScreenState extends State<GameScreen> {
         if (didPop) return;
         _leave();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.room.title),
-          leading: IconButton(
-            icon: const Icon(Icons.close_rounded),
-            onPressed: _leave,
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'ارسال شکلک',
-              onPressed: _showEmotePicker,
-              icon: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppTheme.gold.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                  border:
-                      Border.all(color: AppTheme.gold.withValues(alpha: 0.6)),
-                ),
-                child: const Icon(
-                  Icons.emoji_emotions_rounded,
-                  color: AppTheme.goldLight,
-                  size: 20,
-                ),
+      child: Backdrop(widget.room,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              title: Text(widget.room.title),
+              leading: IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: _leave,
               ),
+              actions: [
+                IconButton(
+                  tooltip: 'ارسال شکلک',
+                  onPressed: _showEmotePicker,
+                  icon: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppTheme.gold.withValues(alpha: 0.18),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: AppTheme.gold.withValues(alpha: 0.6)),
+                    ),
+                    child: const Icon(
+                      Icons.emoji_emotions_rounded,
+                      color: AppTheme.goldLight,
+                      size: 20,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Center(
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Treasure('gem', 23),
+                      Text(fa(_profile.gems),
+                          style: const TextStyle(fontWeight: FontWeight.w800))
+                    ]),
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Center(
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.diamond,
-                      color: AppTheme.turquoise, size: 18),
-                  Text(fa(_profile.gems),
-                      style: const TextStyle(fontWeight: FontWeight.w800))
-                ]),
-              ),
-            ),
-          ],
-        ),
-        body: SafeArea(child: LayoutBuilder(builder: (_, constraints) {
-          final compact = constraints.maxHeight < 640;
-          final roomForBoard = constraints.maxHeight >= 735 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 16;
-          return Column(children: [
-            InkWell(
-                onTap: roomForBoard
-                    ? null
-                    : () => setState(() => _showNumbers = !_showNumbers),
-                child: _buildCallerHeader(currentNum, history, roomForBoard)),
-            if (currentNum != null && _calledNumbers.length < 90)
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 6),
-                  child: TweenAnimationBuilder<double>(
-                      key: ValueKey('timer$currentNum'),
-                      duration: Duration(milliseconds: widget.room.callMs),
-                      tween: Tween(begin: 1, end: 0),
-                      builder: (_, v, __) => LinearProgressIndicator(
-                          value: v,
-                          backgroundColor: AppTheme.surfaceDark,
-                          color: AppTheme.goldLight,
-                          minHeight: 3,
-                          borderRadius: BorderRadius.circular(4)))),
-            AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _activeEmotes.isNotEmpty
-                    ? _buildEmotePopupStrip()
-                    : _buildOpponentsStrip()),
-            if (roomForBoard) _numberBoard(),
-            Expanded(
-                child: Center(
-                    child: SingleChildScrollView(
-                        child: !roomForBoard && _showNumbers
-                            ? InkWell(
-                                onTap: () =>
-                                    setState(() => _showNumbers = false),
-                                child: Column(children: [
-                                  _numberBoard(),
-                                  const Text('بازگشت به کارت', style: gold)
-                                ]))
-                            : GestureDetector(
-                                onHorizontalDragEnd: (details) {
-                                  final speed = details.primaryVelocity ?? 0;
-                                  if (speed.abs() < 120 ||
-                                      _myCards.length == 1) {
-                                    return;
-                                  }
-                                  setState(() => _selectedCardIndex =
-                                      (_selectedCardIndex +
-                                              (speed > 0 ? 1 : -1)) %
-                                          _myCards.length);
-                                },
-                                child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 3),
-                                    child: AnimatedSwitcher(
-                                        duration:
-                                            const Duration(milliseconds: 180),
-                                        child: _buildDabernaCardWidget(
-                                            _myCards[_selectedCardIndex],
-                                            key: ValueKey(
-                                                _myCards[_selectedCardIndex]
-                                                    .id),
-                                            compact: compact))))))),
-            _buildBottomActionPanel(),
-          ]);
-        })),
-      ),
+            body: SafeArea(child: LayoutBuilder(builder: (_, constraints) {
+              final compact = constraints.maxHeight < 640;
+              final roomForBoard = constraints.maxHeight >= 735 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 16;
+              return Column(children: [
+                InkWell(
+                    onTap: roomForBoard
+                        ? null
+                        : () => setState(() => _showNumbers = !_showNumbers),
+                    child:
+                        _buildCallerHeader(currentNum, history, roomForBoard)),
+                if (currentNum != null && _calledNumbers.length < 90)
+                  Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 0, 22, 6),
+                      child: TweenAnimationBuilder<double>(
+                          key: ValueKey('timer$currentNum'),
+                          duration: Duration(milliseconds: widget.room.callMs),
+                          tween: Tween(begin: 1, end: 0),
+                          builder: (_, v, __) => LinearProgressIndicator(
+                              value: v,
+                              backgroundColor: AppTheme.surfaceDark,
+                              color: AppTheme.goldLight,
+                              minHeight: 3,
+                              borderRadius: BorderRadius.circular(4)))),
+                AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: _activeEmotes.isNotEmpty
+                        ? _buildEmotePopupStrip()
+                        : _buildOpponentsStrip()),
+                if (roomForBoard) _numberBoard(),
+                Expanded(
+                    child: Center(
+                        child: SingleChildScrollView(
+                            child: !roomForBoard && _showNumbers
+                                ? InkWell(
+                                    onTap: () =>
+                                        setState(() => _showNumbers = false),
+                                    child: Column(children: [
+                                      _numberBoard(),
+                                      const Text('بازگشت به کارت', style: gold)
+                                    ]))
+                                : GestureDetector(
+                                    onHorizontalDragEnd: (details) {
+                                      final speed =
+                                          details.primaryVelocity ?? 0;
+                                      if (speed.abs() < 120 ||
+                                          _myCards.length == 1) {
+                                        return;
+                                      }
+                                      setState(() => _selectedCardIndex =
+                                          (_selectedCardIndex +
+                                                  (speed > 0 ? 1 : -1)) %
+                                              _myCards.length);
+                                    },
+                                    child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
+                                        child: AnimatedSwitcher(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            child: _buildDabernaCardWidget(
+                                                _myCards[_selectedCardIndex],
+                                                key: ValueKey(
+                                                    _myCards[_selectedCardIndex]
+                                                        .id),
+                                                compact: compact))))))),
+                _buildBottomActionPanel(),
+              ]);
+            })),
+          )),
     );
   }
 
@@ -881,11 +907,27 @@ class _GameScreenState extends State<GameScreen> {
               alignment: Alignment.center,
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [AppTheme.goldLight, AppTheme.gold],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                gradient: RadialGradient(
+                    center: Alignment(-.28, -.38),
+                    radius: .79,
+                    colors: [
+                      Color(0xFFFFFDEA),
+                      AppTheme.goldLight,
+                      AppTheme.gold,
+                      Color(0xFFB36B25)
+                    ],
+                    stops: [
+                      0,
+                      .48,
+                      .8,
+                      1
+                    ]),
+                boxShadow: [
+                  BoxShadow(
+                      color: Colors.black45,
+                      blurRadius: 5,
+                      offset: Offset(0, 3))
+                ],
               ),
               child: Text(
                 currentNum != null ? fa(currentNum) : '--',
@@ -926,9 +968,16 @@ class _GameScreenState extends State<GameScreen> {
                           height: 30,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: AppTheme.bgDark,
+                            gradient: const RadialGradient(
+                                center: Alignment(-.3, -.4),
+                                radius: .76,
+                                colors: [
+                                  Color(0xFF63879A),
+                                  Color(0xFF203746),
+                                  Color(0xFF041521)
+                                ]),
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white24),
+                            border: Border.all(color: Colors.white38),
                           ),
                           child: Text(
                             fa(n),

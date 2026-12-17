@@ -30,6 +30,12 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        def preview = System.getenv("DABERNA_PREVIEW") == "true"
+        manifestPlaceholders["appLabel"] = preview ? "دبرناخونه آزمایشی" : "دبرناخونه"
+        if (preview) {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
     }
 
     signingConfigs {

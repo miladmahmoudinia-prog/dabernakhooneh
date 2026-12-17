@@ -1,3 +1,5 @@
+import '../engine/journey.dart';
+import '../theme/scenery.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -163,63 +165,100 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
   @override
   Widget build(BuildContext context) {
     final totalJoined = _opponents.length + 1;
+    final path = Journey(widget.profile, widget.room);
     return PopScope(
         canPop: !_starting,
-        child: Scaffold(
-          appBar: AppBar(
-              automaticallyImplyLeading: !_starting,
-              title: Text(widget.room.title)),
-          body: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                const SizedBox(height: 12),
-                Text(
-                  _starting
-                      ? 'اتاق تکمیل شد! در حال شروع...'
-                      : fa(
-                          'چیدن میز • $totalJoined از ${widget.room.maxPlayers}'),
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  fa('کارت‌های انتخابی تو • ${widget.cardCount} عدد'),
-                  style: const TextStyle(color: AppTheme.goldLight),
-                ),
-                const SizedBox(height: 28),
-                Expanded(
-                  child: GridView.count(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: 1.35,
-                    children: [
-                      _playerSlot(
-                        name: '${widget.profile.name} (تو)',
-                        avatar: widget.profile.avatarEmoji,
-                        subtitle: fa('سطح ${widget.profile.level}'),
-                        isMe: true,
+        child: Backdrop(widget.room,
+            dim: .28,
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(
+                  automaticallyImplyLeading: !_starting,
+                  title: Text(widget.room.title)),
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Text(
+                      _starting
+                          ? 'اتاق تکمیل شد! در حال شروع...'
+                          : fa(
+                              'چیدن میز • $totalJoined از ${widget.room.maxPlayers}'),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      fa('کارت‌های انتخابی تو • ${widget.cardCount} عدد'),
+                      style: const TextStyle(color: AppTheme.goldLight),
+                    ),
+                    const SizedBox(height: 16),
+                    Meter(totalJoined / widget.room.maxPlayers,
+                        color: AppTheme.goldLight),
+                    const SizedBox(height: 18),
+                    Expanded(
+                      child: GridView(
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                mainAxisExtent: 82),
+                        children: [
+                          _playerSlot(
+                            name: widget.profile.name,
+                            avatar: widget.profile.avatarEmoji,
+                            subtitle: fa('تو • سطح ${widget.profile.level}'),
+                            isMe: true,
+                          ),
+                          ...List.generate(_neededOpponents, (i) {
+                            if (i < _opponents.length) {
+                              final player = _opponents[i];
+                              return _playerSlot(
+                                name: player.name,
+                                avatar: player.avatar,
+                                subtitle:
+                                    player.isRealPlayer ? 'بازیکن' : 'ربات',
+                                isMe: false,
+                              );
+                            }
+                            return _emptySlot();
+                          }),
+                        ],
                       ),
-                      ...List.generate(_neededOpponents, (i) {
-                        if (i < _opponents.length) {
-                          final player = _opponents[i];
-                          return _playerSlot(
-                            name: player.name,
-                            avatar: player.avatar,
-                            subtitle: player.isRealPlayer ? 'بازیکن' : 'ربات',
-                            isMe: false,
-                          );
-                        }
-                        return _emptySlot();
-                      }),
-                    ],
-                  ),
+                    ),
+                    if (path.active case final step?)
+                      SafeArea(
+                          top: false,
+                          child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                  color: AppTheme.bgDark.withValues(alpha: .89),
+                                  borderRadius: BorderRadius.circular(18)),
+                              child: Row(children: [
+                                const Treasure('chest', 48),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                    child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(
+                                          fa('مرحله ${path.cleared + 1}  •  ${loot(step.coins, step.gems)}'),
+                                          style: gold),
+                                      Text(fa(step.description),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13))
+                                    ]))
+                              ])))
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ));
+              ),
+            )));
   }
 
   Widget _playerSlot({
@@ -231,7 +270,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceDark,
+        color: AppTheme.surfaceDark.withValues(alpha: .90),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color:
@@ -244,7 +283,12 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
           CircleAvatar(
             radius: 17,
             backgroundColor: AppTheme.bgDark,
-            child: Text(avatar, style: const TextStyle(fontSize: 22)),
+            child: isMe
+                ? PlayerFace(avatar)
+                : subtitle == 'ربات'
+                    ? const Icon(Icons.smart_toy_outlined,
+                        size: 20, color: AppTheme.turquoise)
+                    : Text(avatar),
           ),
           const SizedBox(width: 10),
           Expanded(

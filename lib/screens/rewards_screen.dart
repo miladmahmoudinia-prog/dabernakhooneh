@@ -1,3 +1,4 @@
+import '../theme/scenery.dart';
 import 'package:flutter/material.dart';
 import '../engine/progression.dart';
 import '../models/player_profile.dart';
@@ -17,7 +18,11 @@ class RewardsScreen extends StatelessWidget {
     final prize = Progression.daily(index, p.club);
     final ready = Progression.canTakeDaily(p, now);
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('هدیه هفت روز پیاپی', style: heading),
+      const Row(children: [
+        Treasure('chest', 54),
+        SizedBox(width: 10),
+        Expanded(child: Text('هدیه هفت روز پیاپی', style: heading))
+      ]),
       const SizedBox(height: 10),
       Panel(
           feature: true,

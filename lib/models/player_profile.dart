@@ -23,6 +23,9 @@ class PlayerProfile {
   final String lastSeason;
   final int seasonCoins;
   final int seasonGems;
+  // Per-room progress is permanent and independent of weekly league resets.
+  final Map<String, int> stages;
+  final Map<String, int> stageCounts;
   const PlayerProfile({
     this.name = 'مهمان دبرناخونه',
     this.coins = 500,
@@ -48,6 +51,8 @@ class PlayerProfile {
     this.lastSeason = '',
     this.seasonCoins = 0,
     this.seasonGems = 0,
+    this.stageCounts = const {},
+    this.stages = const {},
   });
   factory PlayerProfile.initial() => const PlayerProfile();
   int get level => xp ~/ 150 + 1;
@@ -77,6 +82,8 @@ class PlayerProfile {
     String? lastSeason,
     int? seasonCoins,
     int? seasonGems,
+    Map<String, int>? stageCounts,
+    Map<String, int>? stages,
   }) =>
       PlayerProfile(
         name: name ?? this.name,
@@ -103,6 +110,8 @@ class PlayerProfile {
         lastSeason: lastSeason ?? this.lastSeason,
         seasonCoins: seasonCoins ?? this.seasonCoins,
         seasonGems: seasonGems ?? this.seasonGems,
+        stageCounts: stageCounts ?? this.stageCounts,
+        stages: stages ?? this.stages,
       );
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -129,6 +138,8 @@ class PlayerProfile {
         'lastSeason': lastSeason,
         'seasonCoins': seasonCoins,
         'seasonGems': seasonGems,
+        'stageCounts': stageCounts,
+        'stages': stages,
       };
   factory PlayerProfile.fromJson(Map<String, dynamic> json) => PlayerProfile(
         name: json['name'] as String? ?? 'مهمان دبرناخونه',
@@ -157,5 +168,8 @@ class PlayerProfile {
         lastSeason: json['lastSeason'] as String? ?? '',
         seasonCoins: json['seasonCoins'] as int? ?? 0,
         seasonGems: json['seasonGems'] as int? ?? 0,
+        stageCounts:
+            (json['stageCounts'] as Map?)?.cast<String, int>() ?? const {},
+        stages: (json['stages'] as Map?)?.cast<String, int>() ?? const {},
       );
 }

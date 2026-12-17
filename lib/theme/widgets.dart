@@ -38,7 +38,7 @@ class Panel extends StatelessWidget {
                         Color.alphaBlend(
                             accent.withValues(alpha: feature ? 0.24 : .08),
                             AppTheme.surfaceDark),
-                        const Color(0xFF141E39)
+                        const Color(0xFF0C202C)
                       ])),
               child: InkWell(
                   onTap: onTap,
@@ -59,7 +59,7 @@ class Meter extends StatelessWidget {
           curve: Curves.easeOutCubic,
           builder: (_, v, __) => LinearProgressIndicator(
               value: v,
-              backgroundColor: AppTheme.bgDark,
+              backgroundColor: const Color(0xFF25424B),
               color: color,
               minHeight: 7,
               borderRadius: BorderRadius.circular(6))));

@@ -1,3 +1,5 @@
+import 'journey.dart';
+import '../models/daberna_card.dart';
 import 'dart:math';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
@@ -202,7 +204,10 @@ class Progression {
   }
 
   static PlayerProfile finish(PlayerProfile p, RoomTier room,
-      {required bool line, required bool won, required DateTime now}) {
+      {required bool line,
+      required bool won,
+      required DateTime now,
+      List<DabernaCard> cards = const []}) {
     p = refresh(p, now);
     if (room.practice) {
       return p.copyWith(coins: p.coins + min(25, max(0, 50 - p.coins)));
@@ -210,7 +215,7 @@ class Progression {
     final score = (20 + (line ? 30 : 0) + (won ? 80 : 0)) * room.factor;
     final xp = 20 + (line ? 30 : 0) + (won ? 70 : 0);
     final levelUp = (p.xp + xp) ~/ 150 > p.xp ~/ 150;
-    return p.copyWith(
+    final updated = p.copyWith(
         coins: p.coins +
             (line ? room.linePrize : 0) +
             (won ? room.fullHousePrize : 0) +
@@ -223,5 +228,11 @@ class Progression {
         dailyGames: p.dailyGames + 1,
         dailyLines: p.dailyLines + (line ? 1 : 0),
         dailyWins: p.dailyWins + (won ? 1 : 0));
+    return Journey(p, room).advance(updated,
+        points: score,
+        marks: cards.fold<int>(0, (n, c) => n + c.markedNumbers.length),
+        rows: cards.fold<int>(
+            0, (n, c) => n + [0, 1, 2].where(c.isRowComplete).length),
+        bestCard: cards.fold<int>(0, (n, c) => max(n, c.markedNumbers.length)));
   }
 }

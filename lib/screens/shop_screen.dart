@@ -1,3 +1,4 @@
+import '../theme/scenery.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -131,8 +132,16 @@ class _ShopScreenState extends State<ShopScreen> {
           feature: true,
           accent: AppTheme.gold,
           child: Column(children: [
-            const Medallion(Icons.workspace_premium_rounded, AppTheme.goldLight,
-                size: 72),
+            ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox(
+                    height: 100,
+                    child: Stack(fit: StackFit.expand, children: [
+                      Image.asset('assets/art/room2.webp', fit: BoxFit.cover),
+                      const ColoredBox(color: Colors.black38),
+                      const Center(child: Treasure('cup', 82))
+                    ]))),
+            const SizedBox(height: 8),
             const Text('باشگاه دبرناخونه', style: heading),
             const Text('عضویت دائمی • یک بار خرید', style: gold),
             const SizedBox(height: 8),
@@ -153,7 +162,11 @@ class _ShopScreenState extends State<ShopScreen> {
                 spacing: 10,
                 children: [
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item.title),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Treasure('coin', 22),
+                  const SizedBox(width: 5),
+                  Text(item.title)
+                ]),
                 Text('${fa(item.coins)} سکه', style: gold)
               ]),
               _button(item)
@@ -184,7 +197,7 @@ class _ShopScreenState extends State<ShopScreen> {
                   child: CircleAvatar(
                       radius: 18,
                       backgroundColor: AppTheme.bgDark,
-                      child: Text(p.avatarEmoji))),
+                      child: PlayerFace(p.avatarEmoji))),
               const SizedBox(width: 10),
               Expanded(child: Text(title)),
               OutlinedButton(

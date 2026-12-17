@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../engine/progression.dart';
 import '../models/player_profile.dart';
 import '../models/room_tier.dart';
-import '../services/online_room_service.dart';
+import '../theme/scenery.dart';
+import 'table_gallery.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/widgets.dart';
@@ -20,7 +21,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   PlayerProfile _profile = PlayerProfile.initial();
-  int _navIndex = 0;
+  int _navIndex = 0, _selected = 0;
   bool _loaded = false, _busy = false, _inRoom = false, _failed = false;
   Timer? _timer;
   @override
@@ -97,9 +98,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
-                  title: const Center(
-                      child: Medallion(Icons.redeem, AppTheme.goldLight,
-                          size: 80)),
+                  title: const Center(child: Treasure('chest', 90)),
                   content: Text('$prize\nبه حسابت اضافه شد',
                       style: heading, textAlign: TextAlign.center),
                   actions: [
@@ -161,7 +160,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                      child: PlayerFace(emoji),
                     ),
                   );
                 }).toList(),
@@ -217,7 +216,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(room.title, style: heading),
+                        ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: SizedBox(
+                                height: 92,
+                                child: Stack(fit: StackFit.expand, children: [
+                                  Image.asset(room.art, fit: BoxFit.cover),
+                                  const DecoratedBox(
+                                      decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                              colors: [
+                                        Colors.transparent,
+                                        Color(0xDB00111A)
+                                      ],
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter))),
+                                  Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 8),
+                                          child: Text(
+                                              '${room.title}  •  ${room.location}',
+                                              style: heading)))
+                                ]))),
                         const SizedBox(height: 8),
                         if (room.practice)
                           const Text(
@@ -242,13 +264,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               : Colors.white24,
                                           onTap: () => update(() => count = n),
                                           child: Column(children: [
-                                            Icon(Icons.style_rounded,
-                                                color: n == count
-                                                    ? room.accentColor
-                                                    : Colors.white60),
+                                            TicketStack(n, n == count),
                                             Text('${fa(n)} کارت', style: muted),
-                                            Text(fa(n * room.cardPrice),
-                                                style: gold)
+                                            FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Row(children: [
+                                                  const Treasure('coin', 16),
+                                                  Text(
+                                                      ' ${fa(n * room.cardPrice)}',
+                                                      style: gold)
+                                                ]))
                                           ]))))
                           ]),
                           Text(
@@ -259,14 +284,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         const SizedBox(height: 14),
                         SizedBox(
                             width: double.infinity,
-                            child: ElevatedButton(
-                                onPressed: () =>
-                                    Navigator.pop(ctx, afford ? count : 0),
-                                child: Text(afford
+                            child: GoldButton(
+                                afford
                                     ? room.practice
                                         ? 'شروع تمرین'
                                         : 'شروع با ${fa(cost)} سکه'
-                                    : '${fa(cost - _profile.coins)} سکه کم داری • فروشگاه'))),
+                                    : '${fa(cost - _profile.coins)} سکه کم داری • فروشگاه',
+                                onTap: () =>
+                                    Navigator.pop(ctx, afford ? count : 0))),
                         if (!afford)
                           TextButton(
                               onPressed: () => Navigator.pop(ctx, -1),
@@ -304,9 +329,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         context: context,
         builder: (ctx) => AlertDialog(
                 scrollable: true,
-                title: const Text('چطور بازی کنم؟'),
+                title: const Text('راهنمای دبرناخونه'),
                 content: const Text(
-                    'از بین ۹۰ مهره، هر بار یک عدد خوانده می‌شود. عددهای خوانده‌شده روی کارت طلایی می‌شوند. لمسشان کن تا علامت بخورند.\n\nبا کامل کردن ۵ عدد یک ردیف، «یک خط» را بزن. برای بردن دست هر ۱۵ عدد یک کارت را پر کن و زودتر از بقیه «دبرنا» را بزن.\n\nنقطه روی کارت‌های دیگر تعداد عددهای جاافتاده را نشان می‌دهد. خط‌زن خودکار فقط علامت می‌زند. دکمه برد را خودت بزن. مهره شانسی در هر دست فقط یک بار قابل استفاده است.'),
+                    'هر میز ۶ مرحله دارد. با لمس صندوق می‌توانی مراحل را ببینی. برای پیشرفت تا پایان دست بمان.\n\nاز بین ۹۰ مهره، هر بار یک عدد خوانده می‌شود. عددهای خوانده‌شده روی کارت طلایی می‌شوند. لمسشان کن تا علامت بخورند.\n\nبا کامل کردن ۵ عدد یک ردیف، «یک خط» را بزن. برای بردن دست هر ۱۵ عدد یک کارت را پر کن و زودتر از بقیه «دبرنا» را بزن.\n\nنقطه روی کارت‌های دیگر تعداد عددهای جاافتاده را نشان می‌دهد. خط‌زن خودکار فقط علامت می‌زند. دکمه برد را خودت بزن. مهره شانسی در هر دست فقط یک بار قابل استفاده است.'),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(ctx),
@@ -335,7 +360,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final medals = p.seasonCoins > 0 ||
         League.values.any((l) => Progression.canTakeTier(p, l));
     final pages = [
-      _lobby(gifts),
+      TableGallery(p, _selected,
+          onChanged: (i) => setState(() => _selected = i),
+          select: _select,
+          help: _help,
+          league: () => _tab(1)),
       LeaderboardScreen(profile: p, redeem: _redeem),
       RewardsScreen(p, _redeem, () => _tab(3)),
       ShopScreen(
@@ -354,9 +383,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   key: ValueKey(_navIndex), child: pages[_navIndex]))
         ])),
         bottomNavigationBar: NavigationBar(
-            height: 68,
+            height: 65,
             backgroundColor: AppTheme.surfaceDark,
-            indicatorColor: AppTheme.turquoise.withValues(alpha: .22),
+            indicatorColor: AppTheme.goldLight.withValues(alpha: .15),
             selectedIndex: _navIndex,
             onDestinationSelected: _tab,
             destinations: [
@@ -364,13 +393,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   icon: Icon(Icons.home_rounded), label: 'خانه'),
               NavigationDestination(
                   icon: Badge(
-                      isLabelVisible: medals,
-                      child: const Icon(Icons.emoji_events_rounded)),
+                      isLabelVisible: medals, child: const Treasure('cup', 29)),
                   label: 'لیگ'),
               NavigationDestination(
                   icon: Badge(
                       isLabelVisible: gifts,
-                      child: const Icon(Icons.redeem_rounded)),
+                      child: const Treasure('chest', 29)),
                   label: 'جایزه‌ها'),
               const NavigationDestination(
                   icon: Icon(Icons.storefront_rounded), label: 'فروشگاه')
@@ -396,7 +424,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: CircleAvatar(
                         radius: 19,
                         backgroundColor: AppTheme.surfaceDark,
-                        child: Text(p.avatarEmoji))),
+                        child: PlayerFace(p.avatarEmoji))),
                 const SizedBox(width: 10),
                 Expanded(
                     child: Column(
@@ -422,92 +450,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Row(children: [
-                    const Icon(Icons.monetization_on,
-                        color: AppTheme.goldLight, size: 21),
+                    const Treasure('coin', 25),
                     Text(' ${fa(p.coins)}', style: gold),
                     const SizedBox(width: 10),
-                    const Icon(Icons.diamond,
-                        color: AppTheme.turquoise, size: 18),
-                    Text(' ${fa(p.gems)}')
+                    const Treasure('gem', 23),
+                    Text(' ${fa(p.gems)}',
+                        style: const TextStyle(fontWeight: FontWeight.w900)),
+                    const SizedBox(width: 5),
+                    const Icon(Icons.add_circle_rounded,
+                        size: 18, color: AppTheme.turquoise)
                   ]))))
     ]);
-  }
-
-  Widget _lobby(bool gifts) {
-    final p = _profile;
-    return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-        children: [
-          Row(children: [
-            const Expanded(
-                child: Text('دبرناخونه',
-                    style:
-                        TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
-            IconButton(
-                onPressed: _help,
-                icon: const Icon(Icons.help_outline_rounded),
-                tooltip: 'راهنمای بازی')
-          ]),
-          LeagueBanner(p, onTap: () => _tab(1)),
-          if (gifts)
-            Panel(
-                onTap: () => _tab(2),
-                inset: 10,
-                accent: AppTheme.turquoise,
-                child: const Row(children: [
-                  Icon(Icons.redeem, color: AppTheme.turquoise),
-                  SizedBox(width: 8),
-                  Expanded(child: Text('جایزه‌ات آماده‌ست', style: gold)),
-                  Icon(Icons.chevron_left_rounded)
-                ])),
-          Row(children: [
-            const Expanded(child: Text('انتخاب میز', style: heading)),
-            Text(
-                OnlineRoomService.isOnlineEnabled
-                    ? 'آنلاین و ربات'
-                    : 'بازی با ربات',
-                style: muted)
-          ]),
-          const SizedBox(height: 10),
-          if (p.coins < 50) _training(),
-          for (final room in RoomTier.allTiers) _room(room),
-          if (p.coins >= 50) _training(),
-        ]);
-  }
-
-  Widget _training() => Panel(
-      onTap: () => _select(RoomTier.training),
-      child: const Row(children: [
-        Icon(Icons.school_outlined, color: AppTheme.turquoise),
-        SizedBox(width: 10),
-        Expanded(child: Text('تمرین رایگان')),
-        Icon(Icons.chevron_left_rounded)
-      ]));
-  Widget _room(RoomTier r) {
-    final locked = _profile.level < r.minLevel;
-    final c = r.accentColor;
-    return Panel(
-        accent: c,
-        onTap: () => _select(r),
-        child: Row(children: [
-          Medallion(r.icon, c, size: 52),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(r.title, style: heading.copyWith(color: c, fontSize: 17)),
-                Text('دبرنا ${fa(r.fullHousePrize)} سکه', style: gold),
-                Text('هر کارت ${fa(r.cardPrice)} • امتیاز ×${fa(r.factor)}',
-                    style: muted)
-              ])),
-          if (locked)
-            Column(children: [
-              const Icon(Icons.lock_outline, size: 18),
-              Text('سطح ${fa(r.minLevel)}', style: muted)
-            ])
-          else
-            Icon(Icons.play_circle_fill_rounded, color: c, size: 38)
-        ]));
   }
 }

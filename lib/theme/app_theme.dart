@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const Color bgDark = Color(0xFF0B132B);
-  static const Color surfaceDark = Color(0xFF1C2541);
-  static const Color cardSurface = Color(0xFF253256);
-  static const Color turquoise = Color(0xFF2EC4B6);
-  static const Color gold = Color(0xFFFFB703);
-  static const Color goldLight = Color(0xFFFFD166);
+  static const Color bgDark = Color(0xFF06131D);
+  static const Color surfaceDark = Color(0xFF102834);
+  static const Color cardSurface = Color(0xFF193844);
+  static const Color turquoise = Color(0xFF63E0C6);
+  static const Color gold = Color(0xFFF6BD57);
+  static const Color goldLight = Color(0xFFFFDC8A);
   static const Color coral = Color(0xFFE76F51);
   static const Color emerald = Color(0xFF2A9D8F);
   static const Color textPrimary = Color(0xFFF8F9FA);
-  static const Color textSecondary = Color(0xFFB8C4D9);
+  static const Color textSecondary = Color(0xFFB1C6CB);
 
   static ThemeData get darkTheme {
     final base = ThemeData.dark(useMaterial3: true);
@@ -27,6 +27,18 @@ class AppTheme {
         bodyColor: textPrimary,
         displayColor: textPrimary,
       ),
+      navigationBarTheme: NavigationBarThemeData(
+          labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+              fontFamily: 'Vazirmatn',
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: states.contains(WidgetState.selected)
+                  ? goldLight
+                  : textSecondary)),
+          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? goldLight
+                  : textSecondary))),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,

@@ -1,3 +1,4 @@
+import '../theme/scenery.dart';
 import 'package:flutter/material.dart';
 import '../engine/progression.dart';
 import '../models/player_profile.dart';
@@ -20,7 +21,7 @@ class LeagueBanner extends StatelessWidget {
         feature: true,
         onTap: onTap,
         child: Row(children: [
-          Medallion(Icons.emoji_events_rounded, color, size: 68),
+          const Treasure('cup', 78),
           const SizedBox(width: 12),
           Expanded(
               child: Column(
